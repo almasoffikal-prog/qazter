@@ -1,8 +1,8 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
 }
-
-import java.util.Properties
 
 val qazterVersion = Properties().apply {
     rootProject.file("version.properties").inputStream().use { load(it) }
@@ -11,18 +11,20 @@ val qazterVersion = Properties().apply {
 val stableKeystorePath = System.getenv("QAZTER_KEYSTORE_FILE")
 val stableKeystorePassword = System.getenv("QAZTER_KEYSTORE_PASSWORD")
 val stableKeyPassword = System.getenv("QAZTER_KEY_PASSWORD") ?: stableKeystorePassword
-val stableKeyAlias = System.getenv("QAZTER_KEY_ALIAS") ?: "qazter"
+val stableKeyAlias = System.getenv("QAZTER_KEY_ALIAS")
 val stableKeystoreType = System.getenv("QAZTER_KEYSTORE_TYPE") ?: "JKS"
+val hasStableSigningKey = !stableKeystorePath.isNullOrBlank()
+    && !stableKeystorePassword.isNullOrBlank()
+    && !stableKeyAlias.isNullOrBlank()
 
 android {
     namespace = "kz.qazter"
     compileSdk = 35
 
     signingConfigs {
-        if (!stableKeystorePath.isNullOrBlank()
-            && !stableKeystorePassword.isNullOrBlank()) {
+        if (hasStableSigningKey) {
             create("qazterStable") {
-                storeFile = file(stableKeystorePath)
+                storeFile = file(stableKeystorePath!!)
                 storeType = stableKeystoreType
                 storePassword = stableKeystorePassword
                 keyAlias = stableKeyAlias
@@ -50,15 +52,13 @@ android {
 
     buildTypes {
         debug {
-            if (!stableKeystorePath.isNullOrBlank()
-                && !stableKeystorePassword.isNullOrBlank()) {
+            if (hasStableSigningKey) {
                 signingConfig = signingConfigs.getByName("qazterStable")
             }
         }
         release {
             isMinifyEnabled = false
-            if (!stableKeystorePath.isNullOrBlank()
-                && !stableKeystorePassword.isNullOrBlank()) {
+            if (hasStableSigningKey) {
                 signingConfig = signingConfigs.getByName("qazterStable")
             }
         }
