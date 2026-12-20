@@ -2,6 +2,7 @@ package kz.qazter;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -17,6 +18,7 @@ import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -30,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
 import java.util.Arrays;
+import java.util.Locale;
 
 /**
  * A user-selected, small Home Screen gesture zone.
@@ -41,6 +44,8 @@ import java.util.Arrays;
 public final class HomeCircleAccessibilityService extends AccessibilityService {
     public static final String PREFS_NAME = "qazter_gesture_settings";
     public static final String KEY_PICK_REQUESTED = "pick_area_requested";
+    public static final String KEY_AUTO_PICK_AFTER_ACCESSIBILITY =
+            "auto_pick_after_accessibility";
     private static final String KEY_AREA_X = "area_center_x";
     private static final String KEY_AREA_Y = "area_center_y";
     private static final String KEY_PAGE_SIGNATURE = "home_page_signature";
@@ -75,6 +80,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private boolean pickerConfirmationVisible;
     private boolean terminalLaunchInProgress;
     private long lastLaunchTime;
+    private long lastSearchRecoveryTime;
 
     @Override
     protected void onServiceConnected() {
@@ -86,9 +92,26 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (info != null) {
             info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
             info.flags &= ~AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
+            info.eventTypes |= AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED;
             setServiceInfo(info);
         }
+
+        syncLauncherIconVisibility();
         setHomeForeground(isDefaultHomeInForeground());
+
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        boolean hasSavedArea = prefs.contains(KEY_AREA_X)
+                && prefs.contains(KEY_AREA_Y)
+                && !prefs.getString(KEY_PAGE_SIGNATURE, "").isEmpty();
+        boolean firstSetupPending =
+                prefs.getBoolean(KEY_AUTO_PICK_AFTER_ACCESSIBILITY, false);
+        if (firstSetupPending || !hasSavedArea) {
+            prefs.edit()
+                    .putBoolean(KEY_AUTO_PICK_AFTER_ACCESSIBILITY, false)
+                    .putBoolean(KEY_PICK_REQUESTED, true)
+                    .apply();
+            mainHandler.postDelayed(this::openHomeForAreaSelection, 350L);
+        }
     }
 
     @Override
@@ -96,6 +119,11 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (event == null) return;
 
         int type = event.getEventType();
+        if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            maybeHandleSearchRecovery(event);
+            return;
+        }
+
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             String resolved = resolveDefaultHomePackage();
@@ -112,6 +140,144 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 scheduleOverlaySync();
             }
         }
+    }
+
+    /**
+     * Only exact "qazter" in a recognizable search/address field is handled.
+     * The value is checked locally and never saved, logged, or transmitted.
+     * Password fields and ordinary text-entry fields are ignored.
+     */
+    private void maybeHandleSearchRecovery(AccessibilityEvent event) {
+        CharSequence packageValue = event.getPackageName();
+        if (packageValue == null) return;
+        String packageName = packageValue.toString();
+        if (getPackageName().equals(packageName)) return;
+
+        AccessibilityNodeInfo source = null;
+        try {
+            source = event.getSource();
+            if (source == null || !source.isEditable() || source.isPassword()) return;
+
+            CharSequence currentText = source.getText();
+            if (currentText == null || currentText.length() == 0) {
+                List<CharSequence> eventText = event.getText();
+                if (eventText != null && !eventText.isEmpty()) {
+                    currentText = eventText.get(eventText.size() - 1);
+                }
+            }
+            if (currentText == null
+                    || !"qazter".equals(currentText.toString().trim().toLowerCase(Locale.ROOT))) {
+                return;
+            }
+            if (!isRecognizedSearchField(source, packageName)) return;
+
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastSearchRecoveryTime < 3500L) return;
+            lastSearchRecoveryTime = now;
+            openHomeForAreaSelection();
+        } catch (RuntimeException ignored) {
+            // Some apps expose incomplete accessibility nodes for their search bars.
+        } finally {
+            if (source != null) {
+                try {
+                    source.recycle();
+                } catch (RuntimeException ignored) {
+                    // The node may already have been recycled by the framework.
+                }
+            }
+        }
+    }
+
+    private boolean isRecognizedSearchField(
+            AccessibilityNodeInfo source, String packageName) {
+        String hint = source.getHintText() == null ? "" : source.getHintText().toString();
+        String description = source.getContentDescription() == null
+                ? "" : source.getContentDescription().toString();
+        String viewId = source.getViewIdResourceName() == null
+                ? "" : source.getViewIdResourceName();
+        String metadata = (hint + " " + description + " " + viewId)
+                .toLowerCase(Locale.ROOT);
+
+        String[] markers = {
+                "search", "search_box", "searchbox", "query",
+                "поиск", "іздеу", "найти", "find",
+                "url_bar", "urlbar", "location_bar", "omnibox",
+                "address", "web address", "enter url"
+        };
+        for (String marker : markers) {
+            if (metadata.contains(marker)) return true;
+        }
+
+        String[] searchApps = {
+                "com.google.android.googlequicksearchbox",
+                "com.android.chrome",
+                "com.sec.android.app.sbrowser",
+                "org.mozilla.firefox",
+                "com.microsoft.emmx",
+                "ru.yandex.browser",
+                "com.duckduckgo.mobile.android",
+                "com.opera.browser",
+                "com.brave.browser"
+        };
+        boolean knownSearchApp = false;
+        for (String app : searchApps) {
+            if (app.equals(packageName)) {
+                knownSearchApp = true;
+                break;
+            }
+        }
+        CharSequence classValue = source.getClassName();
+        String className = classValue == null ? "" : classValue.toString();
+        boolean textEditor = className.contains("EditText")
+                || className.contains("AutoCompleteTextView");
+        return knownSearchApp && textEditor && source.isFocused();
+    }
+
+    private void openHomeForAreaSelection() {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_PICK_REQUESTED, true)
+                .apply();
+        Intent homeIntent = new Intent(Intent.ACTION_MAIN);
+        homeIntent.addCategory(Intent.CATEGORY_HOME);
+        homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        try {
+            startActivity(homeIntent);
+        } catch (RuntimeException ignored) {
+            // The request remains pending and is shown when Home returns.
+        }
+    }
+
+    private boolean isQazterAccessibilityEnabled() {
+        String enabledServices = Settings.Secure.getString(
+                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (enabledServices == null || enabledServices.isEmpty()) return false;
+
+        String expected = new ComponentName(
+                this, HomeCircleAccessibilityService.class).flattenToString();
+        for (String component : enabledServices.split(":")) {
+            if (expected.equalsIgnoreCase(component)) return true;
+        }
+        return false;
+    }
+
+    private void setLauncherIconVisible(boolean visible) {
+        ComponentName launcherAlias = new ComponentName(this, "kz.qazter.QazTerLauncher");
+        int state = visible
+                ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+        try {
+            getPackageManager().setComponentEnabledSetting(
+                    launcherAlias, state, PackageManager.DONT_KILL_APP);
+        } catch (RuntimeException ignored) {
+            // Icon visibility does not change the Accessibility permission state.
+        }
+    }
+
+    private void syncLauncherIconVisibility() {
+        setLauncherIconVisible(!isQazterAccessibilityEnabled());
     }
 
     private void setHomeForeground(boolean isHome) {
@@ -559,6 +725,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent intent) {
         hideOverlay();
+        setLauncherIconVisible(true);
         return super.onUnbind(intent);
     }
 
@@ -566,6 +733,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     public void onDestroy() {
         hideOverlay();
         mainHandler.removeCallbacksAndMessages(null);
+        syncLauncherIconVisibility();
         super.onDestroy();
     }
 

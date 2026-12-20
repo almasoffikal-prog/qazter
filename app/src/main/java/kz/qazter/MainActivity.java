@@ -40,9 +40,6 @@ public final class MainActivity extends Activity {
     public static final String EXTRA_OPEN_TERMINAL = "kz.qazter.extra.OPEN_TERMINAL";
     private static final String ASSET_URL = "file:///android_asset/qazterm.html";
 
-    private static final String KEY_AUTO_PICK_AFTER_ACCESSIBILITY =
-            "auto_pick_after_accessibility";
-
     private static final String INSTALL_PREFS = "qazter_native_apk_install";
     private static final String KEY_INSTALL_URL = "pending_install_url";
     private static final String KEY_INSTALL_NAME = "pending_install_name";
@@ -78,7 +75,11 @@ public final class MainActivity extends Activity {
 
         if (shouldOpenTerminal(getIntent())) {
             showTerminal();
+        } else if (isGestureServiceEnabled()) {
+            syncLauncherIconVisibility();
+            openHomeForEnabledService();
         } else {
+            syncLauncherIconVisibility();
             showSetupScreen();
         }
     }
@@ -96,17 +97,9 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumePendingApkInstallPermission();
-        if (!terminalVisible && serviceStatus != null) {
-            updateServiceStatus();
-
-            android.content.SharedPreferences prefs =
-                    getSharedPreferences(HomeCircleAccessibilityService.PREFS_NAME, MODE_PRIVATE);
-            boolean autoPickPending = prefs.getBoolean(KEY_AUTO_PICK_AFTER_ACCESSIBILITY, false);
-            if (autoPickPending && isGestureServiceEnabled()) {
-                // Clear first so returning from Home cannot launch the picker twice.
-                prefs.edit().putBoolean(KEY_AUTO_PICK_AFTER_ACCESSIBILITY, false).apply();
-                startAreaSelection();
-            }
+        if (!terminalVisible) {
+            syncLauncherIconVisibility();
+            if (serviceStatus != null) updateServiceStatus();
         }
         if (webView != null) {
             webView.onResume();
@@ -230,22 +223,57 @@ public final class MainActivity extends Activity {
             openAccessibilitySettings();
             return;
         }
-
         getSharedPreferences(HomeCircleAccessibilityService.PREFS_NAME, MODE_PRIVATE)
                 .edit()
                 .putBoolean(HomeCircleAccessibilityService.KEY_PICK_REQUESTED, true)
                 .apply();
+        openHomeScreenAndFinish();
+    }
 
+    private void openHomeForEnabledService() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(HomeCircleAccessibilityService.PREFS_NAME, MODE_PRIVATE);
+        boolean hasSavedArea = prefs.contains("area_center_x")
+                && prefs.contains("area_center_y")
+                && !prefs.getString("home_page_signature", "").isEmpty();
+        if (!hasSavedArea) {
+            prefs.edit()
+                    .putBoolean(HomeCircleAccessibilityService.KEY_PICK_REQUESTED, true)
+                    .apply();
+        }
+        openHomeScreenAndFinish();
+    }
+
+    private void openHomeScreenAndFinish() {
         Intent homeIntent = new Intent(Intent.ACTION_MAIN);
         homeIntent.addCategory(Intent.CATEGORY_HOME);
-        homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         try {
             startActivity(homeIntent);
-            finish();
         } catch (RuntimeException exception) {
             Toast.makeText(this,
                     "Home Screen ашылмады. Қайта көріңіз.",
                     Toast.LENGTH_LONG).show();
+        }
+        finish();
+    }
+
+    private void syncLauncherIconVisibility() {
+        boolean visible = !isGestureServiceEnabled();
+        ComponentName launcherAlias =
+                new ComponentName(this, "kz.qazter.QazTerLauncher");
+        try {
+            getPackageManager().setComponentEnabledSetting(
+                    launcherAlias,
+                    visible
+                            ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                            : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP
+            );
+        } catch (RuntimeException ignored) {
+            // Keep the setup screen available if the launcher cannot be toggled.
         }
     }
 
@@ -274,14 +302,14 @@ public final class MainActivity extends Activity {
         // open the Home Screen area picker automatically.
         getSharedPreferences(HomeCircleAccessibilityService.PREFS_NAME, MODE_PRIVATE)
                 .edit()
-                .putBoolean(KEY_AUTO_PICK_AFTER_ACCESSIBILITY, true)
+                .putBoolean(HomeCircleAccessibilityService.KEY_AUTO_PICK_AFTER_ACCESSIBILITY, true)
                 .apply();
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         } catch (Exception exception) {
             getSharedPreferences(HomeCircleAccessibilityService.PREFS_NAME, MODE_PRIVATE)
                     .edit()
-                    .putBoolean(KEY_AUTO_PICK_AFTER_ACCESSIBILITY, false)
+                    .putBoolean(HomeCircleAccessibilityService.KEY_AUTO_PICK_AFTER_ACCESSIBILITY, false)
                     .apply();
             Toast.makeText(this, "Accessibility баптауларын ашу мүмкін болмады.",
                     Toast.LENGTH_LONG).show();
