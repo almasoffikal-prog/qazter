@@ -30,18 +30,6 @@
             </intent-filter>
         </activity>
 
-        <receiver
-            android:name=".QazTerClockWidgetProvider"
-            android:label="QazTer Clock"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/qazter_clock_widget_info" />
-        </receiver>
-
         <service
             android:name=".HomeCircleAccessibilityService"
             android:label="@string/accessibility_service_title"
