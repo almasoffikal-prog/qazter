@@ -50,6 +50,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private static final long MIN_GESTURE_MS = 250L;
     private static final long MAX_GESTURE_MS = 9000L;
     private static final int ZONE_SIZE_DP = 184;
+    // Extra transparent touch margin keeps Launcher edge-swipes from stealing a circle gesture.
+    private static final int GESTURE_CAPTURE_SIZE_DP = 248;
+    private static final float GESTURE_EDGE_GUARD_DP = 28f;
     private static final int PICKER_PHONE_SIZE_DP = 220;
     private static final int PICKER_LARGE_SIZE_DP = 270;
     private static final float MIN_CIRCLE_RADIUS_DP = 14f;
@@ -242,11 +245,16 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private void showGestureOverlay(float normalizedX, float normalizedY) {
         if (windowManager == null) return;
-        int size = dp(ZONE_SIZE_DP);
+        int size = dp(GESTURE_CAPTURE_SIZE_DP);
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         int centerX = Math.round(clamp(normalizedX, 0f, 1f) * metrics.widthPixels);
         int centerY = Math.round(clamp(normalizedY, 0f, 1f) * metrics.heightPixels);
-        int x = Math.max(0, Math.min(metrics.widthPixels - size, centerX - size / 2));
+        int maxX = Math.max(0, metrics.widthPixels - size);
+        int edgeGuard = Math.min(dp(GESTURE_EDGE_GUARD_DP), maxX / 2);
+        int minX = edgeGuard;
+        int maxSafeX = Math.max(minX, maxX - edgeGuard);
+        int desiredX = centerX - size / 2;
+        int x = Math.max(minX, Math.min(maxSafeX, desiredX));
         int y = Math.max(0, Math.min(metrics.heightPixels - size, centerY - size / 2));
 
         if (overlayAttached && overlayView instanceof GestureOverlayView
@@ -813,7 +821,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
             float cx = getWidth() / 2f;
             float cy = getHeight() / 2f;
-            float radius = Math.min(getWidth(), getHeight()) * 0.32f;
+            // Larger guide matches the expanded touch-capture area and leaves room to draw.
+            float radius = Math.min(getWidth(), getHeight()) * 0.37f;
 
             // A faint fixed guide appears only while the user is touching this exact zone.
             canvas.drawCircle(cx, cy, radius, guidePaint);
@@ -937,7 +946,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
             Arrays.sort(radii, 0, radiusCount);
             float medianRadius = radii[radiusCount / 2];
-            if (medianRadius < dp(12f) || medianRadius > dp(84f)) return false;
+            if (medianRadius < dp(12f) || medianRadius > dp(104f)) return false;
 
             float innerLimit = medianRadius * 0.32f;
             float outerLimit = medianRadius * 1.85f;
