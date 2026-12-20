@@ -10,6 +10,7 @@ on:
       - "CHANGELOG.md"
       - "qazterm.html"
       - "qazter_logo.webp"
+      - "qazter_logo.png"
       - "логатип qazter.jpg"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -45,6 +46,24 @@ jobs:
 
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Configure persistent signing key when available
+        env:
+          QAZTER_KEYSTORE_BASE64: ${{ secrets.QAZTER_KEYSTORE_BASE64 }}
+          QAZTER_KEYSTORE_PASSWORD: ${{ secrets.QAZTER_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${QAZTER_KEYSTORE_BASE64:-}" ] && [ -n "${QAZTER_KEYSTORE_PASSWORD:-}" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/qazter-release.keystore"
+            printf '%s' "$QAZTER_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            keytool -list -keystore "$KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias qazter >/dev/null
+            echo "QAZTER_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "QAZTER_KEYSTORE_PASSWORD=$QAZTER_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "QAZTER_KEY_ALIAS=qazter" >> "$GITHUB_ENV"
+            echo "Persistent QazTer signing key configured."
+          else
+            echo "::warning::No persistent signing secrets configured. This APK uses a temporary CI key and cannot update a differently signed installation."
+          fi
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug

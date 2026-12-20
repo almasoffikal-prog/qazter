@@ -99,6 +99,10 @@ public final class MainActivity extends Activity {
         resumePendingApkInstallPermission();
         if (!terminalVisible) {
             syncLauncherIconVisibility();
+            if (isGestureServiceEnabled() && !shouldOpenTerminal(getIntent())) {
+                openHomeForEnabledService();
+                return;
+            }
             if (serviceStatus != null) updateServiceStatus();
         }
         if (webView != null) {

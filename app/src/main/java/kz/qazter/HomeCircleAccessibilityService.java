@@ -15,6 +15,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -81,6 +82,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private boolean terminalLaunchInProgress;
     private long lastLaunchTime;
     private long lastSearchRecoveryTime;
+    private long lastHomeEventTime;
 
     @Override
     protected void onServiceConnected() {
@@ -128,6 +130,11 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             String resolved = resolveDefaultHomePackage();
             if (resolved != null) homePackageName = resolved;
+            CharSequence eventPackage = event.getPackageName();
+            if (eventPackage != null && homePackageName != null
+                    && homePackageName.contentEquals(eventPackage)) {
+                lastHomeEventTime = SystemClock.elapsedRealtime();
+            }
             setHomeForeground(isDefaultHomeInForeground());
             return;
         }
@@ -156,7 +163,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo source = null;
         try {
             source = event.getSource();
-            if (source == null || !source.isEditable() || source.isPassword()) return;
+            if (source == null || source.isPassword()) return;
+            // Do not inspect text until this is positively identified as a search/address field.
             if (!isRecognizedSearchField(source, packageName)) return;
 
             CharSequence currentText = source.getText();
@@ -189,7 +197,11 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private boolean isRecognizedSearchField(
             AccessibilityNodeInfo source, String packageName) {
-        String hint = source.getHintText() == null ? "" : source.getHintText().toString();
+        String hint = "";
+        if (Build.VERSION.SDK_INT >= 26) {
+            CharSequence hintValue = source.getHintText();
+            if (hintValue != null) hint = hintValue.toString();
+        }
         String description = source.getContentDescription() == null
                 ? "" : source.getContentDescription().toString();
         String viewId = source.getViewIdResourceName() == null
@@ -201,7 +213,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 "search", "search_box", "searchbox", "query",
                 "поиск", "іздеу", "найти", "find",
                 "url_bar", "urlbar", "location_bar", "omnibox",
-                "address", "web address", "enter url"
+                "address", "web address", "enter url",
+                "search_src_text", "search_plate", "search_auto_complete"
         };
         for (String marker : markers) {
             if (metadata.contains(marker)) return true;
@@ -209,11 +222,14 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
         String[] searchApps = {
                 "com.google.android.googlequicksearchbox",
+                "com.google.android.apps.searchlite",
+                "com.google.android.apps.nexuslauncher",
                 "com.android.chrome",
                 "com.sec.android.app.sbrowser",
                 "org.mozilla.firefox",
                 "com.microsoft.emmx",
                 "ru.yandex.browser",
+                "com.yandex.searchapp",
                 "com.duckduckgo.mobile.android",
                 "com.opera.browser",
                 "com.brave.browser"
@@ -228,8 +244,11 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         CharSequence classValue = source.getClassName();
         String className = classValue == null ? "" : classValue.toString();
         boolean textEditor = className.contains("EditText")
-                || className.contains("AutoCompleteTextView");
-        return knownSearchApp && textEditor && source.isFocused();
+                || className.contains("AutoCompleteTextView")
+                || className.contains("SearchAutoComplete")
+                || className.contains("TextInputEditText");
+        boolean focused = source.isFocused() || source.isAccessibilityFocused();
+        return knownSearchApp && textEditor && focused;
     }
 
     private void openHomeForAreaSelection() {
@@ -244,6 +263,14 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         try {
             startActivity(homeIntent);
+            mainHandler.postDelayed(() -> {
+                String resolved = resolveDefaultHomePackage();
+                if (resolved != null) homePackageName = resolved;
+                if (isDefaultHomeInForeground()) {
+                    setHomeForeground(true);
+                    scheduleOverlaySync();
+                }
+            }, 600L);
         } catch (RuntimeException ignored) {
             // The request remains pending and is shown when Home returns.
         }
@@ -346,7 +373,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private void showPickerOverlay(String pageSignature) {
         if (windowManager == null) return;
-        if (overlayAttached && overlayView instanceof PickerOverlayView) return;
+        if (overlayAttached && overlayView instanceof PickerOverlayView) {
+            pickerPageSignature = pageSignature;
+            return;
+        }
 
         hideOverlay();
         pickerPageSignature = pageSignature;
@@ -572,13 +602,20 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 }
             }
         } catch (RuntimeException ignored) {
-            return homeForeground;
+            return homeForeground || (lastHomeEventTime > 0L
+                    && SystemClock.elapsedRealtime() - lastHomeEventTime < 4500L);
         }
-        return false;
+        return lastHomeEventTime > 0L
+                && SystemClock.elapsedRealtime() - lastHomeEventTime < 4500L;
     }
 
     private String getCurrentHomePageSignature() {
         if (homePackageName == null) return null;
+        android.util.DisplayMetrics metrics = getRealScreenMetrics();
+        String fallback = homePackageName + "|screen|" + metrics.widthPixels
+                + "x" + metrics.heightPixels + "|orientation|"
+                + getResources().getConfiguration().orientation;
+
         try {
             List<AccessibilityWindowInfo> windows = getWindows();
             for (AccessibilityWindowInfo window : windows) {
@@ -592,16 +629,74 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                     StringBuilder data = new StringBuilder(1024);
                     int[] count = new int[]{0};
                     appendPageNodes(root, data, count, 0);
-                    if (count[0] == 0) return null;
-                    return sha256(data.toString());
+                    if (count[0] > 0) return sha256(data.toString());
+
+                    StringBuilder sparse = new StringBuilder(fallback)
+                            .append("|root|").append(root.getClassName())
+                            .append("|children|").append(root.getChildCount());
+                    int[] sparseCount = new int[]{0};
+                    appendFallbackPageNodes(root, sparse, sparseCount, 0);
+                    return sha256(sparse.toString());
                 } finally {
                     root.recycle();
                 }
             }
         } catch (RuntimeException ignored) {
-            return null;
+            // Some manufacturers expose only the active root.
         }
-        return null;
+
+        AccessibilityNodeInfo activeRoot = null;
+        try {
+            activeRoot = getRootInActiveWindow();
+            if (activeRoot != null) {
+                CharSequence pkg = activeRoot.getPackageName();
+                if (pkg != null && homePackageName.contentEquals(pkg)) {
+                    StringBuilder sparse = new StringBuilder(fallback)
+                            .append("|active|").append(activeRoot.getClassName())
+                            .append("|children|").append(activeRoot.getChildCount());
+                    int[] sparseCount = new int[]{0};
+                    appendFallbackPageNodes(activeRoot, sparse, sparseCount, 0);
+                    return sha256(sparse.toString());
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to a display fingerprint.
+        } finally {
+            if (activeRoot != null) activeRoot.recycle();
+        }
+        return sha256(fallback);
+    }
+
+    private void appendFallbackPageNodes(
+            AccessibilityNodeInfo node, StringBuilder out, int[] count, int depth) {
+        if (node == null || depth > 18 || count[0] >= 260) return;
+        if (node.isVisibleToUser()) {
+            Rect bounds = new Rect();
+            node.getBoundsInScreen(bounds);
+            CharSequence cls = node.getClassName();
+            CharSequence id = node.getViewIdResourceName();
+            out.append(cls == null ? "" : cls).append('|')
+                    .append(id == null ? "" : id).append('|')
+                    .append(bounds.left).append(',').append(bounds.top).append(',')
+                    .append(bounds.right).append(',').append(bounds.bottom);
+            if (node.isClickable() || node.isLongClickable()) {
+                CharSequence label = node.getContentDescription();
+                if (label == null || label.length() == 0) label = node.getText();
+                out.append('|').append(label == null ? "" : label);
+            }
+            out.append(';');
+            count[0]++;
+        }
+        int children = Math.min(node.getChildCount(), 80);
+        for (int i = 0; i < children && count[0] < 260; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try {
+                appendFallbackPageNodes(child, out, count, depth + 1);
+            } finally {
+                child.recycle();
+            }
+        }
     }
 
     private void appendPageNodes(
@@ -724,7 +819,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent intent) {
         hideOverlay();
-        setLauncherIconVisible(true);
+        syncLauncherIconVisibility();
         return super.onUnbind(intent);
     }
 
@@ -1012,7 +1107,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private final class GestureOverlayView extends View {
         private static final int MAX_GESTURE_POINTS = 768;
-        private static final float MIN_SWEEP_DEGREES = 225f;
+        private static final float MIN_SWEEP_DEGREES = 195f;
 
         private final Paint guidePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint tracePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1154,15 +1249,15 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         }
 
         private boolean isApproximateClockwiseCircle(long durationMs) {
-            if (pointCount < 7 || durationMs < 220L || durationMs > 12000L) return false;
+            if (pointCount < 6 || durationMs < 150L || durationMs > 15000L) return false;
 
             float width = maxX - minX;
             float height = maxY - minY;
             float minDiameter = Math.min(width, height);
-            if (minDiameter < dp(30f)) return false;
+            if (minDiameter < dp(22f)) return false;
 
             float aspect = width / Math.max(1f, height);
-            if (aspect < 0.42f || aspect > 2.35f) return false;
+            if (aspect < 0.35f || aspect > 2.8f) return false;
 
             // Estimate the centre from the traced path, not from the centre of the
             // overlay. This allows an imperfect circle drawn anywhere inside the zone.
@@ -1179,7 +1274,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
             Arrays.sort(radii, 0, radiusCount);
             float medianRadius = radii[radiusCount / 2];
-            if (medianRadius < dp(12f) || medianRadius > dp(104f)) return false;
+            if (medianRadius < dp(8f) || medianRadius > dp(112f)) return false;
 
             float innerLimit = medianRadius * 0.32f;
             float outerLimit = medianRadius * 1.85f;
@@ -1235,13 +1330,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 hasPreviousPoint = true;
             }
 
-            if (radialSamples < Math.max(6, pointCount / 2)
-                    || angleSamples < 5 || coveredSectors < 6) return false;
+            if (radialSamples < Math.max(5, pointCount / 3)
+                    || angleSamples < 4 || coveredSectors < 5) return false;
 
             float netSweep = clockwise - counterClockwise * 0.65f;
             if (netSweep < Math.toRadians(MIN_SWEEP_DEGREES)) return false;
-            if (clockwise < counterClockwise * 1.20f) return false;
-            return pathLength >= medianRadius * 3.1f;
+            if (clockwise < counterClockwise * 1.08f) return false;
+            return pathLength >= medianRadius * 2.5f;
         }
 
         void cancelTracking() {

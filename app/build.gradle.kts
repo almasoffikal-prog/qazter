@@ -8,13 +8,29 @@ val qazterVersion = Properties().apply {
     rootProject.file("version.properties").inputStream().use { load(it) }
 }
 
+val stableKeystorePath = System.getenv("QAZTER_KEYSTORE_FILE")
+val stableKeystorePassword = System.getenv("QAZTER_KEYSTORE_PASSWORD")
+val stableKeyAlias = System.getenv("QAZTER_KEY_ALIAS") ?: "qazter"
+
 android {
     namespace = "kz.qazter"
     compileSdk = 35
 
+    signingConfigs {
+        if (!stableKeystorePath.isNullOrBlank()
+            && !stableKeystorePassword.isNullOrBlank()) {
+            create("qazterStable") {
+                storeFile = file(stableKeystorePath)
+                storePassword = stableKeystorePassword
+                keyAlias = stableKeyAlias
+                keyPassword = stableKeystorePassword
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "kz.qazter"
-        minSdk = 26
+        minSdk = 23
         targetSdk = 34
         versionCode = qazterVersion.getProperty("versionCode").toInt()
         versionName = qazterVersion.getProperty("versionName")
@@ -30,8 +46,18 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (!stableKeystorePath.isNullOrBlank()
+                && !stableKeystorePassword.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("qazterStable")
+            }
+        }
         release {
             isMinifyEnabled = false
+            if (!stableKeystorePath.isNullOrBlank()
+                && !stableKeystorePassword.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("qazterStable")
+            }
         }
     }
 }
