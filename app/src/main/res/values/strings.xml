@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">QazTer</string>
-    <string name="accessibility_service_title">QazTer Gesture</string>
-    <string name="accessibility_service_description">Сағат тілі бағытымен шеңбер қимылын тек әдепкі Home Screen бетінде анықтап, QazTer терминалын ашады. Басқа қолданбаларда қимылды Android жүйесіне өткізеді.</string>
+    <string name="accessibility_service_title">QazTer Clock</string>
+    <string name="accessibility_service_description">QazTer сағатын тек әдепкі Home Screen бетінде көрсетеді. Сағаттың үстінен толық сағат тілі бағытымен шеңбер сызғанда терминалды ашады; басқа қолданбалардағы жанасуларды ұстамайды.</string>
 </resources>
