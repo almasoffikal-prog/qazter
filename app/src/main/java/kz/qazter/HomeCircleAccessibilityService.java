@@ -324,52 +324,12 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         }
     }
 
-    private boolean isQazterAccessibilityEnabled() {
-        if (Settings.Secure.getInt(
-                getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) {
-            return false;
-        }
-
-        String enabledServices = Settings.Secure.getString(
-                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (enabledServices == null || enabledServices.trim().isEmpty()) return false;
-
-        String expectedClass = HomeCircleAccessibilityService.class.getName();
-        for (String entry : enabledServices.split(":")) {
-            ComponentName component = ComponentName.unflattenFromString(entry.trim());
-            if (component != null
-                    && getPackageName().equalsIgnoreCase(component.getPackageName())
-                    && expectedClass.equalsIgnoreCase(component.getClassName())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void setLauncherIconVisible(boolean visible) {
-        ComponentName launcherAlias =
-                new ComponentName(this, "kz.qazter.QazTerLauncher");
-        int desiredState = visible
-                ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-        try {
-            int currentState = getPackageManager().getComponentEnabledSetting(launcherAlias);
-            if (currentState != desiredState) {
-                getPackageManager().setComponentEnabledSetting(
-                        launcherAlias, desiredState, PackageManager.DONT_KILL_APP);
-            }
-        } catch (RuntimeException ignored) {
-            // MainActivity also enforces the component state on its next launch.
-        }
-    }
-
     private void syncLauncherIconVisibility() {
-        boolean accessibilityEnabled = isQazterAccessibilityEnabled();
-        setLauncherIconVisible(!accessibilityEnabled);
+        LauncherVisibilityController.syncAsync(this);
         lastLauncherIconSyncTime = SystemClock.elapsedRealtime();
     }
 
-        private void setHomeForeground(boolean isHome) {
+    private void setHomeForeground(boolean isHome) {
         if (homeForeground == isHome) {
             if (isHome) {
                 scheduleOverlaySync();
