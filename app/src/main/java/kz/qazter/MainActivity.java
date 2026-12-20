@@ -94,10 +94,10 @@ public final class MainActivity extends Activity {
 
         TextView description = new TextView(this);
         description.setText(
-                "Терминалды ашу үшін телефонның нақты Home Screen бетінде " +
-                "сағат тілі бағытымен тұйық шеңбер сызыңыз.\n\n" +
-                "Қолданба белгішесін ашу терминалды іске қоспайды. " +
-                "Шеңбер тану қызметін төмендегі Android баптауынан қосыңыз."
+                "Терминалды ашу үшін телефонның Home Screen бетінде QazTer сағатының " +
+                "үстінен сағат тілі бағытымен толық шеңбер сызыңыз.\n\n" +
+                "Қолданба белгішесін басу терминалды ашпайды. Сағатты көрсету үшін " +
+                "төмендегі Accessibility қызметін қосыңыз."
         );
         description.setTextColor(Color.WHITE);
         description.setTextSize(17);
@@ -136,9 +136,9 @@ public final class MainActivity extends Activity {
     private void updateServiceStatus() {
         if (serviceStatus == null) return;
         if (isGestureServiceEnabled()) {
-            serviceStatus.setText("QazTer Gesture қызметі қосылған.");
+            serviceStatus.setText("QazTer сағаты қосылған.");
         } else {
-            serviceStatus.setText("QazTer Gesture қызметі әлі қосылмаған.");
+            serviceStatus.setText("QazTer сағаты әлі қосылмаған.");
         }
     }
 
