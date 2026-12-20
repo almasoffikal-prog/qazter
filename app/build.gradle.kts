@@ -10,8 +10,8 @@ android {
         applicationId = "kz.qazter"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "0.4.4"
+        versionCode = 10
+        versionName = "0.4.2"
     }
 
     buildFeatures {

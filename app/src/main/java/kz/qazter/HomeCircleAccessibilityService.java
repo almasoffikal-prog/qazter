@@ -22,10 +22,6 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.webkit.WebChromeClient;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -49,7 +45,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private static final String KEY_AREA_Y = "area_center_y";
     private static final String KEY_PAGE_SIGNATURE = "home_page_signature";
     private static final long LAUNCH_COOLDOWN_MS = 1400L;
-    private static final long SYNC_DELAY_MS = 420L;
+    private static final long SYNC_DELAY_MS = 220L;
     private static final float REQUIRED_TURN_RADIANS = (float) Math.toRadians(300.0d);
     private static final long MIN_GESTURE_MS = 250L;
     private static final long MAX_GESTURE_MS = 9000L;
@@ -68,14 +64,6 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private String pickerPageSignature;
     private boolean overlayAttached;
     private boolean homeForeground;
-    private boolean pickerDragActive;
-    private final Object pickerMoveLock = new Object();
-    private boolean pickerMovePosted;
-    private float pendingPickerScreenX;
-    private float pendingPickerScreenY;
-    private boolean savingArea;
-    private float pickerDragOffsetX;
-    private float pickerDragOffsetY;
     private long lastLaunchTime;
 
     @Override
@@ -98,15 +86,6 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (event == null) return;
 
         int type = event.getEventType();
-        // Moving/removing our own accessibility overlay changes the window list.
-        // Do not mistake those events for leaving the Home Screen.
-        CharSequence eventPackage = event.getPackageName();
-        if ((type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
-                && eventPackage != null && getPackageName().contentEquals(eventPackage)) {
-            return;
-        }
-
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             String resolved = resolveDefaultHomePackage();
@@ -177,117 +156,67 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private void showPickerOverlay(String pageSignature) {
         if (windowManager == null) return;
-        if (overlayAttached && overlayView instanceof WebView) return;
+        if (overlayAttached && overlayView instanceof PickerOverlayView) return;
+
         hideOverlay();
         pickerPageSignature = pageSignature;
+
+        int size = dp(ZONE_SIZE_DP);
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-        int available = Math.min(metrics.widthPixels - dp(20), metrics.heightPixels - dp(20));
-        int size = Math.max(dp(200), Math.min(dp(340), available));
         int x = Math.max(0, (metrics.widthPixels - size) / 2);
         int y = Math.max(0, Math.min(metrics.heightPixels - size,
-                Math.round(metrics.heightPixels * 0.54f - size / 2f)));
+                Math.round(metrics.heightPixels * 0.56f - size / 2f)));
 
-        WebView picker = new WebView(this);
-        picker.setBackgroundColor(Color.TRANSPARENT);
-        picker.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        picker.setVerticalScrollBarEnabled(false);
-        picker.setHorizontalScrollBarEnabled(false);
-        picker.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        WebSettings settings = picker.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(false);
-        settings.setAllowFileAccess(true);
-        settings.setAllowContentAccess(false);
-        settings.setSupportZoom(false);
-        settings.setBuiltInZoomControls(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        picker.addJavascriptInterface(new PickerBridge(), "QazTerPicker");
-        picker.setWebViewClient(new WebViewClient());
-        picker.setWebChromeClient(new WebChromeClient());
-
-        WindowManager.LayoutParams params = createOverlayParams(size,size,x,y);
+        PickerOverlayView picker = new PickerOverlayView();
+        WindowManager.LayoutParams params = createOverlayParams(size, size, x, y);
         try {
-            windowManager.addView(picker,params);
-            overlayView=picker;windowParams=params;overlayAttached=true;
-            picker.loadUrl("file:///android_asset/home_area_picker.html");
+            windowManager.addView(picker, params);
+            overlayView = picker;
+            windowParams = params;
+            overlayAttached = true;
         } catch (RuntimeException ignored) {
-            overlayView=null;windowParams=null;overlayAttached=false;
-            picker.removeJavascriptInterface("QazTerPicker");picker.stopLoading();picker.destroy();
+            overlayView = null;
+            windowParams = null;
+            overlayAttached = false;
         }
     }
 
-    private boolean savePickedArea() {
-        if (savingArea) return false;
-        savingArea = true;
-
-        // The picker is only displayed after the service has positively detected
-        // Home. Rechecking the focused window while our own overlay is on top can
-        // incorrectly report a non-Home window and restart the picker.
-        if (!homeForeground || windowParams == null) {
-            savingArea = false;
-            Toast.makeText(this, "Home Screen ашық кезде ғана растаңыз.",
-                    Toast.LENGTH_LONG).show();
-            if (overlayView instanceof WebView) {
-                ((WebView) overlayView).evaluateJavascript(
-                        "window.onQazTerAreaRejected && window.onQazTerAreaRejected()", null);
-            }
-            return false;
+    private void savePickedArea() {
+        if (!homeForeground || !isDefaultHomeInForeground()) {
+            hideOverlay();
+            return;
         }
 
-        // Use the Home page fingerprint captured before showing the picker.
-        // The overlay itself must not change the page identity at confirmation.
-        String signatureToSave = pickerPageSignature;
-        if (signatureToSave == null || signatureToSave.isEmpty()) {
-            signatureToSave = getCurrentHomePageSignature();
-        }
-        if (signatureToSave == null || signatureToSave.isEmpty()) {
-            savingArea = false;
-            Toast.makeText(this, "Home Screen беті анықталмады. Қайта ашып көріңіз.",
+        String currentSignature = getCurrentHomePageSignature();
+        if (currentSignature == null || pickerPageSignature == null
+                || !pickerPageSignature.equals(currentSignature)
+                || windowParams == null) {
+            hideOverlay();
+            Toast.makeText(this,
+                    "Home Screen беті өзгерді. Аймақты қайта таңдаңыз.",
                     Toast.LENGTH_LONG).show();
-            if (overlayView instanceof WebView) {
-                ((WebView) overlayView).evaluateJavascript(
-                        "window.onQazTerAreaRejected && window.onQazTerAreaRejected()", null);
-            }
-            return false;
+            return;
         }
 
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-        int centerXpx = windowParams.x + windowParams.width / 2;
-        int centerYpx = windowParams.y + windowParams.height / 2;
-        int activeSize = dp(ZONE_SIZE_DP);
-        Rect activeBounds = new Rect(centerXpx - activeSize / 2,
-                centerYpx - activeSize / 2,
-                centerXpx + activeSize / 2,
-                centerYpx + activeSize / 2);
+        float centerX = (windowParams.x + windowParams.width / 2f)
+                / Math.max(1f, metrics.widthPixels);
+        float centerY = (windowParams.y + windowParams.height / 2f)
+                / Math.max(1f, metrics.heightPixels);
 
-        if (!isAreaFreeFromInteractiveNodes(activeBounds)) {
-            savingArea = false;
-            Toast.makeText(this,
-                    "Бұл жерде белгіше немесе батырма бар. Жасыл шеңберді бос орынға жылжытыңыз.",
-                    Toast.LENGTH_LONG).show();
-            if (overlayView instanceof WebView) {
-                ((WebView) overlayView).evaluateJavascript(
-                        "window.onQazTerAreaRejected && window.onQazTerAreaRejected()", null);
-            }
-            return false;
-        }
-
-        float centerX = centerXpx / Math.max(1f, metrics.widthPixels);
-        float centerY = centerYpx / Math.max(1f, metrics.heightPixels);
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putBoolean(KEY_PICK_REQUESTED, false)
                 .putFloat(KEY_AREA_X, clamp(centerX, 0.03f, 0.97f))
                 .putFloat(KEY_AREA_Y, clamp(centerY, 0.06f, 0.94f))
-                .putString(KEY_PAGE_SIGNATURE, signatureToSave)
+                .putString(KEY_PAGE_SIGNATURE, currentSignature)
                 .apply();
 
         pickerPageSignature = null;
-        savingArea = false;
         hideOverlay();
-        Toast.makeText(this, "Аймақ сақталды. Осы бос жерде шеңбер сызыңыз.",
+        Toast.makeText(this,
+                "Аймақ сақталды. Осы бос жерде шеңбер сызыңыз.",
                 Toast.LENGTH_LONG).show();
         scheduleOverlaySync();
-        return true;
     }
 
     private void showGestureOverlay(float normalizedX, float normalizedY) {
@@ -340,18 +269,19 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     }
 
     private void hideOverlay() {
-        View oldView=overlayView;
-        if(oldView instanceof GestureOverlayView)((GestureOverlayView)oldView).cancelTracking();
-        pickerDragActive=false;
-        savingArea=false;
-        if(oldView!=null&&windowManager!=null&&overlayAttached){
-            try{windowManager.removeView(oldView);}catch(RuntimeException ignored){}
+        if (overlayView instanceof GestureOverlayView) {
+            ((GestureOverlayView) overlayView).cancelTracking();
         }
-        if(oldView instanceof WebView){
-            WebView web=(WebView)oldView;
-            web.removeJavascriptInterface("QazTerPicker");web.stopLoading();web.destroy();
+        if (overlayView != null && windowManager != null && overlayAttached) {
+            try {
+                windowManager.removeView(overlayView);
+            } catch (RuntimeException ignored) {
+                // The system may already have removed the accessibility window.
+            }
         }
-        overlayView=null;windowParams=null;overlayAttached=false;
+        overlayView = null;
+        windowParams = null;
+        overlayAttached = false;
     }
 
     private boolean isDefaultHomeInForeground() {
@@ -394,7 +324,6 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (homePackageName == null) return null;
         try {
             List<AccessibilityWindowInfo> windows = getWindows();
-            String fallback = null;
             for (AccessibilityWindowInfo window : windows) {
                 if (window == null) continue;
                 AccessibilityNodeInfo root = window.getRoot();
@@ -403,37 +332,19 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                     CharSequence pkg = root.getPackageName();
                     if (pkg == null || !homePackageName.contentEquals(pkg)) continue;
 
-                    String signature = buildHomePageSignature(root);
-                    if (window.isActive() || window.isFocused()) return signature;
-                    if (fallback == null) fallback = signature;
+                    StringBuilder data = new StringBuilder(1024);
+                    int[] count = new int[]{0};
+                    appendPageNodes(root, data, count, 0);
+                    if (count[0] == 0) return null;
+                    return sha256(data.toString());
                 } finally {
                     root.recycle();
                 }
             }
-            return fallback;
         } catch (RuntimeException ignored) {
             return null;
         }
-    }
-
-    /**
-     * Launcher accessibility bounds can move by a few pixels during animations.
-     * Page identity therefore uses stable labels/classes, not exact screen bounds.
-     */
-    private String buildHomePageSignature(AccessibilityNodeInfo root) {
-        StringBuilder data = new StringBuilder(1024);
-        int[] count = new int[]{0};
-        appendPageNodes(root, data, count, 0);
-        if (count[0] == 0) {
-            Rect bounds = new Rect();
-            root.getBoundsInScreen(bounds);
-            data.append(homePackageName).append('|')
-                    .append(root.getClassName()).append('|')
-                    .append(root.getChildCount()).append('|')
-                    .append(bounds.width() / Math.max(1, dp(24))).append(',')
-                    .append(bounds.height() / Math.max(1, dp(24)));
-        }
-        return sha256(homePackageName + "|" + data);
+        return null;
     }
 
     private void appendPageNodes(
@@ -442,23 +353,23 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 || !node.isVisibleToUser()) return;
 
         if (node.isClickable() || node.isLongClickable()) {
-            CharSequence label = node.getContentDescription();
-            if (label == null || label.length() == 0) label = node.getText();
-            CharSequence className = node.getClassName();
-            out.append(className == null ? "" : className)
-                    .append('|').append(label == null ? "" : label);
-            if (label == null || label.length() == 0) {
-                Rect bounds = new Rect();
-                node.getBoundsInScreen(bounds);
-                int unit = Math.max(1, dp(24));
-                out.append('|').append(bounds.centerX() / unit)
-                        .append(',').append(bounds.centerY() / unit);
+            Rect bounds = new Rect();
+            node.getBoundsInScreen(bounds);
+            if (!bounds.isEmpty()) {
+                CharSequence label = node.getContentDescription();
+                if (label == null || label.length() == 0) label = node.getText();
+                CharSequence className = node.getClassName();
+                out.append(className == null ? "" : className)
+                        .append('|').append(label == null ? "" : label)
+                        .append('|').append(bounds.left).append(',')
+                        .append(bounds.top).append(',')
+                        .append(bounds.right).append(',')
+                        .append(bounds.bottom).append(';');
+                count[0]++;
             }
-            out.append(';');
-            count[0]++;
         }
 
-        int children = Math.min(node.getChildCount(), 72);
+        int children = Math.min(node.getChildCount(), 100);
         for (int i = 0; i < children && count[0] < MAX_SIGNATURE_NODES; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child == null) continue;
@@ -468,64 +379,6 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 child.recycle();
             }
         }
-    }
-
-    private boolean isAreaFreeFromInteractiveNodes(Rect area) {
-        if (area == null || area.isEmpty()) return false;
-
-        // Accessibility trees differ by Launcher. If a Home root is unavailable,
-        // trust the user's explicit choice instead of trapping them in a re-pick loop.
-        try {
-            List<AccessibilityWindowInfo> windows = getWindows();
-            for (AccessibilityWindowInfo window : windows) {
-                if (window == null) continue;
-                AccessibilityNodeInfo root = window.getRoot();
-                if (root == null) continue;
-                try {
-                    CharSequence pkg = root.getPackageName();
-                    if (pkg == null || homePackageName == null
-                            || !homePackageName.contentEquals(pkg)) continue;
-                    if (hasInteractiveNodeInArea(root, area, 0, new int[]{0})) {
-                        return false;
-                    }
-                } finally {
-                    root.recycle();
-                }
-            }
-        } catch (RuntimeException ignored) {
-            return true;
-        }
-        return true;
-    }
-
-    private boolean hasInteractiveNodeInArea(
-            AccessibilityNodeInfo node, Rect area, int depth, int[] visited) {
-        if (node == null || depth > 22 || visited[0]++ >= MAX_SIGNATURE_NODES
-                || !node.isVisibleToUser()) return false;
-
-        // Ignore large clickable/long-clickable Launcher containers. Only actual
-        // small controls such as app icons/buttons should block a candidate zone.
-        if (node.isClickable()) {
-            Rect bounds = new Rect();
-            node.getBoundsInScreen(bounds);
-            int maxControlDp = dp(144);
-            if (!bounds.isEmpty() && bounds.width() <= maxControlDp
-                    && bounds.height() <= maxControlDp && Rect.intersects(bounds, area)) {
-                return true;
-            }
-        }
-
-        int children = Math.min(node.getChildCount(), 72);
-        for (int i = 0; i < children; i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
-            if (child == null) continue;
-            try {
-                if (hasInteractiveNodeInArea(child, area, depth + 1, visited)) return true;
-            } finally {
-                child.recycle();
-            }
-        }
-        return false;
     }
 
     private String sha256(String value) {
@@ -650,56 +503,88 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         super.onDestroy();
     }
 
-    private final class PickerBridge {
-        @android.webkit.JavascriptInterface
-        public void startDrag(double screenX,double screenY){
-            mainHandler.post(()->{
-                if(!(overlayView instanceof WebView)||windowParams==null)return;
-                float density=getResources().getDisplayMetrics().density;
-                pickerDragOffsetX=(float)screenX*density-(windowParams.x+windowParams.width/2f);
-                pickerDragOffsetY=(float)screenY*density-(windowParams.y+windowParams.height/2f);
-                pickerDragActive=true;
-            });
+    private final class PickerOverlayView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float downRawX;
+        private float downRawY;
+        private int startX;
+        private int startY;
+        private boolean moved;
+
+        PickerOverlayView() {
+            super(HomeCircleAccessibilityService.this);
+            setContentDescription("QazTer аймағын бос Home Screen орнына жылжытыңыз");
+            setClickable(true);
         }
-        @android.webkit.JavascriptInterface
-        public void movePicker(double screenX, double screenY) {
-            synchronized (pickerMoveLock) {
-                pendingPickerScreenX = (float) screenX;
-                pendingPickerScreenY = (float) screenY;
-                if (pickerMovePosted) return;
-                pickerMovePosted = true;
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float radius = Math.min(getWidth(), getHeight()) * 0.43f;
+            float density = getResources().getDisplayMetrics().density;
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.argb(220, 9, 24, 15));
+            canvas.drawCircle(cx, cy, radius, paint);
+
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2f * density);
+            paint.setColor(Color.rgb(42, 230, 118));
+            canvas.drawCircle(cx, cy, radius - density, paint);
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.WHITE);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTypeface(android.graphics.Typeface.create(
+                    "sans-serif-medium", android.graphics.Typeface.BOLD));
+            paint.setTextSize(10f * density);
+            canvas.drawText("БОС ОРЫНҒА", cx, cy - 3f * density, paint);
+            canvas.drawText("ЖЫЛЖЫТЫП", cx, cy + 12f * density, paint);
+            canvas.drawText("ЖІБЕРІҢІЗ", cx, cy + 27f * density, paint);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (!homeForeground || windowParams == null) return false;
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downRawX = event.getRawX();
+                    downRawY = event.getRawY();
+                    startX = windowParams.x;
+                    startY = windowParams.y;
+                    moved = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = event.getRawX() - downRawX;
+                    float dy = event.getRawY() - downRawY;
+                    if (Math.hypot(dx, dy) > dp(5)) moved = true;
+                    if (moved) {
+                        android.util.DisplayMetrics metrics =
+                                getResources().getDisplayMetrics();
+                        int maxX = Math.max(0, metrics.widthPixels - windowParams.width);
+                        int maxY = Math.max(0, metrics.heightPixels - windowParams.height);
+                        windowParams.x = Math.max(0,
+                                Math.min(maxX, startX + Math.round(dx)));
+                        windowParams.y = Math.max(0,
+                                Math.min(maxY, startY + Math.round(dy)));
+                        try {
+                            windowManager.updateViewLayout(this, windowParams);
+                        } catch (RuntimeException ignored) {
+                            hideOverlay();
+                        }
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    savePickedArea();
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    return true;
+                default:
+                    return true;
             }
-            mainHandler.post(() -> {
-                float sx;
-                float sy;
-                synchronized (pickerMoveLock) {
-                    sx = pendingPickerScreenX;
-                    sy = pendingPickerScreenY;
-                    pickerMovePosted = false;
-                }
-                if (!pickerDragActive || !(overlayView instanceof WebView)
-                        || windowParams == null || windowManager == null) return;
-                android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-                int centerX = Math.round(sx * metrics.density - pickerDragOffsetX);
-                int centerY = Math.round(sy * metrics.density - pickerDragOffsetY);
-                int x = Math.max(0, Math.min(metrics.widthPixels - windowParams.width,
-                        centerX - windowParams.width / 2));
-                int y = Math.max(0, Math.min(metrics.heightPixels - windowParams.height,
-                        centerY - windowParams.height / 2));
-                if (x == windowParams.x && y == windowParams.y) return;
-                windowParams.x = x;
-                windowParams.y = y;
-                try {
-                    windowManager.updateViewLayout(overlayView, windowParams);
-                } catch (RuntimeException ignored) {
-                    hideOverlay();
-                }
-            });
         }
-        @android.webkit.JavascriptInterface
-        public void endDrag(){mainHandler.post(()->pickerDragActive=false);}
-        @android.webkit.JavascriptInterface
-        public void confirmArea(){mainHandler.post(()->{if(overlayView instanceof WebView)savePickedArea();});}
     }
 
     private final class GestureOverlayView extends View {
