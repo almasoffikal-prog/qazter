@@ -1,13 +1,17 @@
-name: Build QazTer Android APK
+name: Build QazTer Android debug APK
 
 on:
   push:
-    branches: [main, feature/home-screen-gesture-area, 'release/**']
+    branches:
+      - main
+      - "feature/**"
     paths:
       - "app/**"
       - "version.properties"
       - "VERSIONING.md"
       - "CHANGELOG.md"
+      - "README.md"
+      - "scripts/**"
       - "qazterm.html"
       - "qazter_logo.webp"
       - "qazter_logo.png"
@@ -15,7 +19,7 @@ on:
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle.properties"
-      - ".github/workflows/android.yml"
+      - ".github/workflows/**"
   workflow_dispatch:
 
 permissions:
@@ -27,6 +31,15 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate version and release metadata
+        env:
+          QAZTER_BRANCH: ${{ github.ref_name }}
+          QAZTER_BEFORE: ${{ github.event.before }}
+          QAZTER_SHA: ${{ github.sha }}
+        run: python3 scripts/validate_version.py
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -62,16 +75,23 @@ jobs:
             echo "QAZTER_KEY_ALIAS=qazter" >> "$GITHUB_ENV"
             echo "Persistent QazTer signing key configured."
           else
-            echo "::warning::No persistent signing secrets configured. This APK uses a temporary CI key and cannot update a differently signed installation."
+            echo "::warning::Debug APK uses an ephemeral CI key. Do not distribute it as an update."
           fi
+
+      - name: Read canonical version
+        shell: bash
+        run: |
+          set -euo pipefail
+          source version.properties
+          echo "VERSION_NAME=$versionName" >> "$GITHUB_ENV"
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload versioned debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: QazTer-debug
+          name: QazTer-debug-${{ env.VERSION_NAME }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
