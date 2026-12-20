@@ -45,7 +45,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         public void run() {
             if (clockView != null && overlayAttached && homeForeground) {
                 clockView.invalidate();
-                mainHandler.postDelayed(this, 1000L);
+                mainHandler.postDelayed(this, 50L); // жеңіл 20 FPS неон анимациясы
             }
         }
     };
@@ -375,6 +375,22 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private final class ClockOverlayView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint auraPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringBasePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint corePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint coreEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint handGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint progressPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private android.graphics.RadialGradient auraGradient;
+        private android.graphics.RadialGradient coreGradient;
+        private android.graphics.SweepGradient neonGradient;
+        private float density;
+
         private boolean trackingGesture;
         private long gestureStartTime;
         private float lastTouchAngle;
@@ -384,9 +400,62 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
         ClockOverlayView() {
             super(HomeCircleAccessibilityService.this);
-            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-            setContentDescription("QazTer Clock interaction layer");
+            // Әдепкі hardware-accelerated Canvas қолданылады. SOFTWARE layer әдейі қосылмайды.
+            setContentDescription("QazTer: жасыл тілді сағат бағытымен бұрып, терминалды ашу");
             setClickable(true);
+
+            ringGlowPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setStrokeCap(Paint.Cap.ROUND);
+            ringBasePaint.setStyle(Paint.Style.STROKE);
+            coreEdgePaint.setStyle(Paint.Style.STROKE);
+            handGlowPaint.setStyle(Paint.Style.STROKE);
+            handGlowPaint.setStrokeCap(Paint.Cap.ROUND);
+            progressPaint.setStyle(Paint.Style.STROKE);
+            progressPaint.setStrokeCap(Paint.Cap.ROUND);
+
+            labelPaint.setTextAlign(Paint.Align.CENTER);
+            labelPaint.setTypeface(android.graphics.Typeface.create(
+                    "sans-serif-light", android.graphics.Typeface.NORMAL
+            ));
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setTypeface(android.graphics.Typeface.create(
+                    "serif", android.graphics.Typeface.ITALIC
+            ));
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (w <= 0 || h <= 0) return;
+
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            float radius = Math.min(w, h) * 0.5f;
+
+            auraGradient = new android.graphics.RadialGradient(
+                    cx, cy, Math.max(1f, radius),
+                    new int[]{0x1effffff, 0x0cffffff, 0x00000000},
+                    new float[]{0f, 0.62f, 1f},
+                    android.graphics.Shader.TileMode.CLAMP
+            );
+            coreGradient = new android.graphics.RadialGradient(
+                    cx - radius * 0.20f, cy - radius * 0.28f,
+                    Math.max(1f, radius * 1.12f),
+                    new int[]{0xff202529, 0xff0b0e10, 0xff020303},
+                    new float[]{0f, 0.58f, 1f},
+                    android.graphics.Shader.TileMode.CLAMP
+            );
+            neonGradient = new android.graphics.SweepGradient(
+                    cx, cy,
+                    new int[]{0x00ffffff, 0x55ffffff, 0xf0ffffff,
+                            0x62ffffff, 0x00ffffff},
+                    new float[]{0f, 0.24f, 0.39f, 0.63f, 1f}
+            );
+
+            auraPaint.setShader(auraGradient);
+            corePaint.setShader(coreGradient);
+            ringPaint.setShader(neonGradient);
         }
 
         @Override
@@ -394,80 +463,95 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             super.onDraw(canvas);
             float width = getWidth();
             float height = getHeight();
+            float size = Math.min(width, height);
+            if (size <= 0f) return;
+
             float cx = width * 0.5f;
             float cy = height * 0.5f;
-            float density = getResources().getDisplayMetrics().density;
-            float dialRadius = Math.min(width, height) * 0.405f;
+            density = getResources().getDisplayMetrics().density;
+            float radius = size * 0.405f;
+            float dp = density;
 
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.argb(245, 24, 29, 26));
-            paint.setShadowLayer(5f * density, 0f, 2f * density,
-                    Color.argb(100, 0, 0, 0));
-            canvas.drawCircle(cx, cy, dialRadius + 3f * density, paint);
-            paint.clearShadowLayer();
-
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.2f * density);
-            paint.setColor(Color.argb(230, 113, 145, 123));
-            canvas.drawCircle(cx, cy, dialRadius + 2f * density, paint);
-
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.rgb(18, 24, 20));
-            canvas.drawCircle(cx, cy, dialRadius, paint);
-
-            for (int i = 0; i < 60; i++) {
-                double angle = Math.toRadians(i * 6.0d - 90.0d);
-                float outer = dialRadius - 2.5f * density;
-                float inner = outer - (i % 5 == 0 ? 5.2f : 2.3f) * density;
-                paint.setStrokeWidth((i % 5 == 0 ? 1.35f : 0.75f) * density);
-                paint.setColor(i % 5 == 0
-                        ? Color.rgb(213, 225, 216)
-                        : Color.argb(130, 145, 165, 151));
-                canvas.drawLine(
-                        cx + (float) Math.cos(angle) * inner,
-                        cy + (float) Math.sin(angle) * inner,
-                        cx + (float) Math.cos(angle) * outer,
-                        cy + (float) Math.sin(angle) * outer,
-                        paint
-                );
+            // Жұмсақ фондық аура — blur фильтрінсіз, бір радиалды градиент.
+            if (auraGradient != null) {
+                canvas.drawCircle(cx, cy, size * 0.49f, auraPaint);
             }
 
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setTypeface(android.graphics.Typeface.create(
-                    "sans-serif-medium", android.graphics.Typeface.BOLD
-            ));
-            paint.setTextSize(6.2f * density);
-            paint.setColor(Color.argb(205, 190, 207, 195));
-            canvas.drawText("QZ", cx, cy + dialRadius * 0.51f, paint);
+            // Сыртқы жарық сақинасы.
+            ringGlowPaint.setStrokeWidth(5.5f * dp);
+            ringGlowPaint.setColor(0x20ffffff);
+            canvas.drawCircle(cx, cy, radius, ringGlowPaint);
 
+            ringBasePaint.setStrokeWidth(0.9f * dp);
+            ringBasePaint.setColor(0x4affffff);
+            canvas.drawCircle(cx, cy, radius, ringBasePaint);
+
+            // 5.5 секундтық баяу неон айналымы.
+            if (neonGradient != null) {
+                float rotation = (SystemClock.uptimeMillis() % 5500L) * (360f / 5500f);
+                ringPaint.setStrokeWidth(Math.max(1.25f * dp, size * 0.009f));
+                canvas.save();
+                canvas.rotate(rotation, cx, cy);
+                canvas.drawCircle(cx, cy, radius, ringPaint);
+                canvas.restore();
+            }
+
+            // Орталық қара шыны шар.
+            float coreRadius = radius * 0.82f;
+            if (coreGradient != null) {
+                canvas.drawCircle(cx, cy, coreRadius, corePaint);
+            }
+            coreEdgePaint.setStrokeWidth(0.85f * dp);
+            coreEdgePaint.setColor(0x46ffffff);
+            canvas.drawCircle(cx, cy, coreRadius, coreEdgePaint);
+            coreEdgePaint.setStrokeWidth(0.55f * dp);
+            coreEdgePaint.setColor(0x1affffff);
+            canvas.drawCircle(cx, cy, coreRadius - 2.2f * dp, coreEdgePaint);
+
+            // Негізгі секунд тілі — бұрынғыдай ұстап, сағат бағытымен бұрылады.
             Calendar now = Calendar.getInstance();
-            int hour = now.get(Calendar.HOUR);
-            int minute = now.get(Calendar.MINUTE);
             int second = now.get(Calendar.SECOND);
-
-            drawHand(canvas, cx, cy, dialRadius * 0.46f,
-                    (float) Math.toRadians((hour + minute / 60.0f) * 30.0f - 90.0f),
-                    2.8f * density, Color.rgb(237, 241, 237));
-            drawHand(canvas, cx, cy, dialRadius * 0.67f,
-                    (float) Math.toRadians((minute + second / 60.0f) * 6.0f - 90.0f),
-                    1.8f * density, Color.rgb(215, 226, 218));
-
             float secondAngle = trackingGesture ? activeHandAngle
-                    : (float) Math.toRadians(second * 6.0f - 90.0f);
-            float handLength = dialRadius * 0.80f;
+                    : (float) Math.toRadians(second * 6.0d - 90.0d);
+            float handLength = radius * 0.80f;
             float handX = cx + (float) Math.cos(secondAngle) * handLength;
             float handY = cy + (float) Math.sin(secondAngle) * handLength;
 
+            handGlowPaint.setStrokeWidth(5.5f * dp);
+            handGlowPaint.setColor(0x3540e878);
+            canvas.drawLine(cx, cy, handX, handY, handGlowPaint);
             drawHand(canvas, cx, cy, handLength, secondAngle,
-                    2.0f * density, Color.rgb(40, 220, 112));
+                    1.65f * dp, Color.rgb(58, 226, 119));
 
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.argb(90, 40, 220, 112));
-            canvas.drawCircle(handX, handY, 11f * density, paint);
-            paint.setColor(Color.rgb(47, 235, 119));
-            canvas.drawCircle(handX, handY, 4.6f * density, paint);
-            paint.setColor(Color.rgb(228, 239, 231));
-            canvas.drawCircle(cx, cy, 3.0f * density, paint);
+            paint.setColor(0x5540e878);
+            canvas.drawCircle(handX, handY, 7.5f * dp, paint);
+            paint.setColor(Color.rgb(80, 245, 139));
+            canvas.drawCircle(handX, handY, 2.6f * dp, paint);
+
+            // Бұру барысы сақинаның бойымен көрсетіледі.
+            if (trackingGesture && accumulatedClockwiseRotation > 0f) {
+                progressPaint.setStrokeWidth(1.8f * dp);
+                progressPaint.setColor(0xc040ef82);
+                float sweep = Math.min(360f,
+                        (float) Math.toDegrees(accumulatedClockwiseRotation));
+                canvas.drawArc(cx - radius - 2.2f * dp, cy - radius - 2.2f * dp,
+                        cx + radius + 2.2f * dp, cy + radius + 2.2f * dp,
+                        -90f, sweep, false, progressPaint);
+            }
+
+            // Үлгі кодтағы екі деңгейлі мәтін. Мәтін pointer-дің үстінен салынады.
+            labelPaint.setColor(0x99ffffff);
+            labelPaint.setTextSize(Math.max(6f * dp, radius * 0.115f));
+            canvas.drawText("БОС ОРЫНДЫ", cx, cy - 1.5f * dp, labelPaint);
+
+            textPaint.setColor(Color.rgb(232, 236, 239));
+            textPaint.setTextSize(Math.max(9f * dp, radius * 0.265f));
+            canvas.drawText("таңдаңыз", cx, cy + radius * 0.27f, textPaint);
+
+            // Орталық нүкте.
+            paint.setColor(0x99ffffff);
+            canvas.drawCircle(cx, cy, 1.35f * dp, paint);
         }
 
         private void drawHand(Canvas canvas, float cx, float cy, float length,
