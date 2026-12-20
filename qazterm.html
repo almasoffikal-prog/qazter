@@ -305,47 +305,67 @@ function showAppCard(app,state='Орнатылып жатыр...'){
  output.appendChild(card);output.scrollTop=output.scrollHeight;
  return {card,status,progress};
 }
-async function verifyOnayDownload(app,ui){
- try{
-  const url=REPOSITORY_URL+'/download/'+encodeURIComponent(app.slug);
-  const r=await fetch(url,{method:'HEAD',cache:'no-store'});
-  if(!r.ok)throw new Error('Қойма файлына қол жеткізу қатесі (HTTP '+r.status+').');
-  const type=(r.headers.get('content-type')||'').toLowerCase();
-  const size=Number(r.headers.get('content-length')||0);
-  if(!type.includes('application/vnd.android.package-archive'))throw new Error('Қоймадағы файл APK форматына сәйкес емес.');
-  if(size && size!==Number(app.file_size))throw new Error('APK көлемі каталогтағы мәнмен сәйкес емес.');
-  print('✓ Onay · APK пішімі тексерілді ('+formatBytes(size||app.file_size)+').','line white');
-  return true;
- }catch(e){
-  ui.card.classList.remove('installing');ui.card.classList.add('download-error');
-  ui.progress.classList.remove('installing');
-  ui.status.textContent='Қате: '+(e.message||String(e));
-  print(ui.status.textContent,'line white');
-  return false;
- }
-}
 async function installApp(query=''){
  const q=normalize(query||'оңай');
  if(q && !['онай','оңай','onay','onai'].includes(q)){
   print('Бұл қоймада «Оңай (ONAY)» қолданбасы бар. Команда: орнату','line white');return;
  }
  const app={slug:'onay',name:'Onay',version:'1.0.0',platform:'android',file_size:6223105,mime_type:'application/vnd.android.package-archive'};
- const ui=showAppCard(app,'APK тексеріліп жатыр...');
+ const ui=showAppCard(app,'Орнатылғаны тексеріліп жатыр...');
  const downloadUrl=REPOSITORY_URL+'/download/onay';
  app.download_url=downloadUrl;app.page_url=downloadUrl;lastFoundApp=app;
  try{
-  const verified=await verifyOnayDownload(app,ui);
-  if(!verified)return;
   if(!window.AndroidBridge || typeof window.AndroidBridge.installApk!=='function'){
    throw new Error('QazTer жергілікті Android орнатқышы қолжетімсіз.');
   }
-  window.AndroidBridge.installApk(downloadUrl,'ONAY.apk');
-  ui.status.textContent='Телефонға жүктеліп жатыр';
-  print('APK QazTer арқылы тікелей телефонға жүктеледі. Браузер ашылмайды.','line white');
-  print('Рұқсат сұралса, Android баптауында QazTer-ге осы көзден орнатуға рұқсат беріңіз.','line white');
-  print('Жүктеу біткенде Android орнатқышындағы «Орнату» батырмасын басыңыз.','line white');
+  const result=window.AndroidBridge.installApk(downloadUrl,'ONAY.apk');
+  ui.card.classList.remove('installing');
+  ui.progress.classList.remove('installing');
+  if(result==='already_installed'){
+   ui.card.classList.add('installed');
+   ui.progress.classList.add('done');
+   ui.status.textContent='Қолданба орнатылған';
+   print('✓ ONAY қолданбасы орнатылған.','line white');
+   print('Пакет атауы расталды: kz.onay.demo','line white');
+   print('SHA-256 қолтаңбасы расталды: AD:79:83:12:A3:75:AB:F5:AA:1D:B2:5B:7E:E7:3E:A0:D0:AA:5E:65:A0:54:E8:0D:B5:51:AA:8B:3E:43:30:0B','line white');
+   return;
+  }
+  if(result==='signature_mismatch'){
+   ui.card.classList.add('download-error');
+   ui.status.textContent='Қолтаңба сәйкес емес';
+   print('Қауіпсіздік қатесі: kz.onay.demo пакет атауы бар, бірақ қолтаңбасы QazTer қоймасындағы ONAY сертификатына сәйкес емес.','line white');
+   print('Жалған сәйкестік болмас үшін орнату тоқтатылды.','line white');
+   return;
+  }
+  if(result==='check_unavailable'){
+   ui.card.classList.add('download-error');
+   ui.status.textContent='Тексеру мүмкін болмады';
+   print('Қауіпсіздік тексерісі орындалмады. Қолданба орнатылған деп саналмайды.','line white');
+   return;
+  }
+  if(result==='untrusted_url'){
+   ui.card.classList.add('download-error');
+   ui.status.textContent='Қойма адресі сенімсіз';
+   print('APK тек QazTer рұқсат еткен HTTPS қоймасынан ғана қабылданады.','line white');
+   return;
+  }
+  if(result!=='started' && result!=='permission_required'){
+   throw new Error('Android орнатқышынан белгісіз жауап келді: '+String(result));
+  }
+  ui.card.classList.add('installing');
+  ui.progress.classList.add('installing');
+  ui.status.textContent=result==='permission_required'
+   ? 'Android рұқсатын күтіп тұр'
+   : 'Телефонға жүктеліп жатыр';
+  print('APK алдымен пакет атауы және қолтаңба арқылы тексеріледі.','line white');
+  if(result==='permission_required'){
+   print('QazTer үшін Android баптауында осы көзден орнатуға рұқсат беріңіз.','line white');
+  }else{
+   print('Жүктеу біткенде Android орнатқышында «Орнату» батырмасын растаңыз.','line white');
+  }
  }catch(e){
-  ui.card.classList.remove('installing');ui.card.classList.add('download-error');
+  ui.card.classList.remove('installing');
+  ui.card.classList.add('download-error');
   ui.progress.classList.remove('installing');
   ui.status.textContent='Орнату қатесі: '+(e.message||String(e));
   print(ui.status.textContent,'line white');
