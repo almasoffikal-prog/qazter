@@ -333,13 +333,18 @@ function finishNativeInstall(ui,status,message){
  }
 }
 window.onQazterInstallEvent=function(event,packageName,systemMessage){
- if(!window.__qazterInstallUi)return;
+ if(!window.__qazterInstallUi){
+  if(event==='installed')print('✓ Android орнатуды сәтті аяқтады.','line white');
+  else if(event==='install_failed')print('Орнату қатесі: '+(systemMessage||'Белгісіз қате'),'line white');
+  else if(event==='uninstalled')print('✓ Қолданба өшірілді. Терминалға қайттыңыз.','line white');
+  else if(event==='install_cancelled')print('Орнату қолданушы тарапынан тоқтатылды.','line white');
+  return;
+ }
  const ui=window.__qazterInstallUi;
  if(event==='uninstalled'){
   finishNativeInstall(ui,'uninstalled');
  }else if(event==='installed'){
   finishNativeInstall(ui,'installed');
- }else if(event==='installed'){finishNativeInstall(ui,'installed');
  }else if(event==='install_failed'){finishNativeInstall(ui,'error',systemMessage||'Android орнатуды аяқтамады.');
  }else if(event==='awaiting_user'){ui.status.textContent='Android жүйесінде орнатуды растаңыз';
  }else if(event==='install_cancelled'){
