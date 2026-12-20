@@ -720,7 +720,12 @@ public final class MainActivity extends Activity {
                 nativePackageName = expectedPackage == null || expectedPackage.trim().isEmpty()
                         ? "kz.onay" : expectedPackage.trim();
                 nativeDownloadState = null;
-                return appDownloadStateJson("started", 0, -1, "");
+                JSONObject started = new JSONObject();
+                started.put("status", "started");
+                started.put("downloadId", id);
+                started.put("downloaded", 0);
+                started.put("total", -1);
+                return started.toString();
             } catch (Exception exception) {
                 return appDownloadStateJson(
                         "error", 0, 0,
@@ -759,7 +764,7 @@ public final class MainActivity extends Activity {
 
                 if (status == DownloadManager.STATUS_SUCCESSFUL) {
                     synchronized (MainActivity.this) {
-                        if (nativeDownloadState != null) {
+                        if (nativeDownloadState != null && !"processing".equals(nativeDownloadState)) {
                             return appDownloadStateJson(nativeDownloadState, downloaded, total, "");
                         }
                         nativeDownloadState = "processing";
