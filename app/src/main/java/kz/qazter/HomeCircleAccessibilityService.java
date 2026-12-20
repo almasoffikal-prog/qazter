@@ -65,6 +65,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private WindowManager windowManager;
     private WindowManager.LayoutParams windowParams;
     private View overlayView;
+    private View launchCoverView;
+    private WindowManager.LayoutParams launchCoverParams;
+    private final Runnable launchCoverTimeout = this::hideLaunchCover;
     private String homePackageName;
     private String pickerPageSignature;
     private boolean overlayAttached;
@@ -114,6 +117,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private void setHomeForeground(boolean isHome) {
         if (homeForeground == isHome) {
             if (isHome) scheduleOverlaySync();
+            else hideLaunchCover();
             return;
         }
         homeForeground = isHome;
@@ -164,6 +168,17 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         );
     }
 
+    @SuppressWarnings("deprecation")
+    private android.util.DisplayMetrics getRealScreenMetrics() {
+        android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+        if (windowManager != null) {
+            windowManager.getDefaultDisplay().getRealMetrics(metrics);
+        } else {
+            metrics.setTo(getResources().getDisplayMetrics());
+        }
+        return metrics;
+    }
+
     private void showPickerOverlay(String pageSignature) {
         if (windowManager == null) return;
         if (overlayAttached && overlayView instanceof PickerOverlayView) return;
@@ -172,7 +187,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         pickerPageSignature = pageSignature;
 
         int size = dp(getResponsivePickerSizeDp());
-        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        android.util.DisplayMetrics metrics = getRealScreenMetrics();
         int x = Math.max(0, (metrics.widthPixels - size) / 2);
         int y = Math.max(0, (metrics.heightPixels - size) / 2);
 
@@ -195,7 +210,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         int widthDp = config.screenWidthDp;
         int heightDp = config.screenHeightDp;
         if (widthDp <= 0 || heightDp <= 0) {
-            android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+            android.util.DisplayMetrics metrics = getRealScreenMetrics();
             widthDp = Math.round(metrics.widthPixels / metrics.density);
             heightDp = Math.round(metrics.heightPixels / metrics.density);
         }
@@ -228,7 +243,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             return false;
         }
 
-        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        android.util.DisplayMetrics metrics = getRealScreenMetrics();
         float centerX = (windowParams.x + windowParams.width / 2f)
                 / Math.max(1f, metrics.widthPixels);
         float centerY = (windowParams.y + windowParams.height / 2f)
@@ -246,7 +261,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private void showGestureOverlay(float normalizedX, float normalizedY) {
         if (windowManager == null) return;
         int size = dp(GESTURE_CAPTURE_SIZE_DP);
-        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        android.util.DisplayMetrics metrics = getRealScreenMetrics();
         int centerX = Math.round(clamp(normalizedX, 0f, 1f) * metrics.widthPixels);
         int centerY = Math.round(clamp(normalizedY, 0f, 1f) * metrics.heightPixels);
         int maxX = Math.max(0, metrics.widthPixels - size);
@@ -297,7 +312,55 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         return params;
     }
 
+    private void hideLaunchCover() {
+        mainHandler.removeCallbacks(launchCoverTimeout);
+        if (launchCoverView != null && windowManager != null) {
+            try {
+                windowManager.removeView(launchCoverView);
+            } catch (RuntimeException ignored) {
+                // The cover may already have been detached by Android.
+            }
+        }
+        launchCoverView = null;
+        launchCoverParams = null;
+    }
+
+    private void showLaunchCover() {
+        if (windowManager == null) return;
+        hideLaunchCover();
+
+        android.util.DisplayMetrics metrics = getRealScreenMetrics();
+        View cover = new View(this);
+        cover.setBackgroundColor(Color.BLACK);
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                metrics.widthPixels,
+                metrics.heightPixels,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.OPAQUE
+        );
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        params.x = 0;
+        params.y = 0;
+        params.setTitle("QazTer terminal launch cover");
+
+        try {
+            windowManager.addView(cover, params);
+            launchCoverView = cover;
+            launchCoverParams = params;
+            mainHandler.removeCallbacks(launchCoverTimeout);
+            mainHandler.postDelayed(launchCoverTimeout, 4500L);
+        } catch (RuntimeException ignored) {
+            launchCoverView = null;
+            launchCoverParams = null;
+        }
+    }
+
     private void hideOverlay() {
+        hideLaunchCover();
         if (overlayView instanceof GestureOverlayView) {
             ((GestureOverlayView) overlayView).cancelTracking();
         }
@@ -451,16 +514,19 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
         hideOverlay();
         homeForeground = false;
+        showLaunchCover();
 
         Intent intent = new Intent(this, MainActivity.class);
         intent.putExtra(MainActivity.EXTRA_OPEN_TERMINAL, true);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         try {
             startActivity(intent);
             return true;
         } catch (RuntimeException exception) {
+            hideLaunchCover();
             terminalLaunchInProgress = false;
             homeForeground = isDefaultHomeInForeground();
             Toast.makeText(this, "Terminal ашылмады. Қайта көріңіз.",
