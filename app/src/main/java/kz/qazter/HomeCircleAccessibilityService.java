@@ -46,6 +46,20 @@ import java.util.Locale;
  * the temporary overlay is removed. Touch exploration is deliberately not used.
  */
 public final class HomeCircleAccessibilityService extends AccessibilityService {
+    private static volatile boolean serviceConnected;
+
+    public static boolean isServiceConnected() {
+        return serviceConnected;
+    }
+
+    private void recordServiceConnection(boolean connected) {
+        getSharedPreferences(LauncherVisibilityController.DIAGNOSTIC_PREFS, MODE_PRIVATE)
+                .edit()
+                .putBoolean("service_connected_last_recorded", connected)
+                .putLong("service_connection_changed_at", System.currentTimeMillis())
+                .apply();
+    }
+
     public static final String PREFS_NAME = "qazter_gesture_settings";
     public static final String KEY_PICK_REQUESTED = "pick_area_requested";
     public static final String KEY_AUTO_PICK_AFTER_ACCESSIBILITY =
@@ -125,6 +139,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        serviceConnected = true;
+        recordServiceConnection(true);
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         homePackageName = resolveDefaultHomePackage();
 
@@ -1009,6 +1025,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(Intent intent) {
+        serviceConnected = false;
+        recordServiceConnection(false);
         hideOverlay();
         hideUpdateBanner();
         mainHandler.removeCallbacks(updateCheckLoop);
@@ -1024,6 +1042,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        serviceConnected = false;
+        recordServiceConnection(false);
         serviceDestroyed = true;
         hideOverlay();
         hideUpdateBanner();
