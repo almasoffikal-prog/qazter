@@ -337,11 +337,12 @@
 
         confirmBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (state !== 'selected') return;
+            confirmBtn.disabled = true;
             emitWave();
             setConfirmedState();
-            setTimeout(() => {
-                if (window.QazTerPicker) window.QazTerPicker.confirmArea();
-            }, 900);
+            // Confirm immediately; waiting here made the picker feel unresponsive.
+            if (window.QazTerPicker) window.QazTerPicker.confirmArea();
         });
 
         changeBtn.addEventListener('click', (e) => {
@@ -351,6 +352,7 @@
         });
         window.onQazTerAreaRejected = function () {
             stage.classList.remove('stage-hidden');
+            confirmBtn.disabled = false;
             setIdleState();
         };
     </script>
