@@ -64,16 +64,24 @@ jobs:
         env:
           QAZTER_KEYSTORE_BASE64: ${{ secrets.QAZTER_KEYSTORE_BASE64 }}
           QAZTER_KEYSTORE_PASSWORD: ${{ secrets.QAZTER_KEYSTORE_PASSWORD }}
+          QAZTER_KEY_PASSWORD: ${{ secrets.QAZTER_KEY_PASSWORD }}
+          QAZTER_KEY_ALIAS: ${{ secrets.QAZTER_KEY_ALIAS }}
+          QAZTER_KEYSTORE_TYPE: ${{ secrets.QAZTER_KEYSTORE_TYPE }}
+        shell: bash
         run: |
           set -euo pipefail
-          if [ -n "${QAZTER_KEYSTORE_BASE64:-}" ] && [ -n "${QAZTER_KEYSTORE_PASSWORD:-}" ]; then
+          if [[ -n "${QAZTER_KEYSTORE_BASE64:-}" && -n "${QAZTER_KEYSTORE_PASSWORD:-}" && -n "${QAZTER_KEY_ALIAS:-}" ]]; then
             KEYSTORE_PATH="$RUNNER_TEMP/qazter-release.keystore"
+            STORE_TYPE="${QAZTER_KEYSTORE_TYPE:-JKS}"
+            KEY_PASSWORD="${QAZTER_KEY_PASSWORD:-$QAZTER_KEYSTORE_PASSWORD}"
             printf '%s' "$QAZTER_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-            keytool -list -keystore "$KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias qazter >/dev/null
+            keytool -list -storetype "$STORE_TYPE" -keystore "$KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias "$QAZTER_KEY_ALIAS" >/dev/null
             echo "QAZTER_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
             echo "QAZTER_KEYSTORE_PASSWORD=$QAZTER_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "QAZTER_KEY_ALIAS=qazter" >> "$GITHUB_ENV"
-            echo "Persistent QazTer signing key configured."
+            echo "QAZTER_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "QAZTER_KEY_ALIAS=$QAZTER_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "QAZTER_KEYSTORE_TYPE=$STORE_TYPE" >> "$GITHUB_ENV"
+            echo "Persistent signing key configured for this debug build."
           else
             echo "::warning::Debug APK uses an ephemeral CI key. Do not distribute it as an update."
           fi
