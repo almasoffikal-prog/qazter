@@ -1,6 +1,14 @@
 # QazTer Android
 
-## Нұсқа — 0.4.13
+## Diagnostic APK — launcher visibility
+- Test branch: `debug/launcher-visibility-diagnostic`.
+- Debug APK package: `kz.qazter.diagnostic`; it installs alongside production QazTer and does not overwrite it.
+- The main `QazTerLauncher` entry stays visible until Android confirms both the global Accessibility switch and the exact QazTer service component are enabled. It is then hidden from the launchable-app list.
+- A separate `QazTer Test` entry always remains available and shows the current/ever-granted permission state, service runtime connection, PackageManager alias state, and LauncherApps launchable-list result.
+- The diagnostic APK does not auto-download production releases.
+
+
+## Нұсқа — 0.4.14
 
 QazTer Android Home Screen Launcher-ін сақтайды. Терминал Home Screen-дегі қолданушы өзі таңдаған шағын бос аймақта шеңбер салғанда ашылады. Сағат немесе тұрақты виджет қолданылмайды.
 
