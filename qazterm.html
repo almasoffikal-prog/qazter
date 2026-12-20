@@ -326,11 +326,12 @@ function finishOnayInstallUi(ui,state,message){
  }else if(state==='awaiting_user'){
   ui.card.classList.add('installing');
   ui.status.textContent='Android орнату растауын күтіп тұр';
- }else if(state==='running'||state==='pending'||state==='checking'){
+ }else if(state==='running'||state==='pending'||state==='checking'||state==='checking_installed'){
   ui.card.classList.add('installing');ui.progress.classList.add('installing');
-  ui.status.textContent=state==='checking'
-   ?'APK пакеті мен қолтаңбасы тексеріліп жатыр...'
-   :'QazTer ішкі жүктеуі: '+(message||'жүктелуде');
+  ui.status.textContent=state==='checking_installed'
+   ?'Орнатылған қолданба мен қолтаңба тексеріліп жатыр...'
+   :(state==='checking'?'APK пакеті мен қолтаңбасы тексеріліп жатыр...'
+   :'QazTer ішкі жүктеуі: '+(message||'жүктелуде'));
  }else if(state==='uninstalled'){
   ui.card.classList.add('installing');
   ui.status.textContent='Ескі қолданба өшірілді. Жаңа APK дайындалуда';
