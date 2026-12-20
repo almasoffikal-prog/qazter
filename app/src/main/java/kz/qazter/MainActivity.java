@@ -1,10 +1,7 @@
 package kz.qazter;
 
-import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.DownloadManager;
-import android.appwidget.AppWidgetManager;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -34,7 +31,7 @@ public final class MainActivity extends Activity {
 
     private WebView webView;
     private TextView serviceStatus;
-    private Button widgetButton;
+    private Button areaButton;
     private boolean terminalVisible;
 
     @Override
@@ -97,10 +94,9 @@ public final class MainActivity extends Activity {
 
         TextView description = new TextView(this);
         description.setText(
-                "Терминалды ашу үшін Home Screen бірінші бетінде QazTer сағатының жасыл секунд тілін " +
-                "сағат тілі бағытымен айналдырыңыз.\n\n" +
-                "Қолданба белгішесін басу терминалды ашпайды. Сағатты көрсету үшін " +
-                "төмендегі Accessibility қызметін қосыңыз."
+                "QazTer терминалын ашу үшін Home Screen-дегі бос орынды өзіңіз таңдаңыз. " +
+                "Сол жерде шеңбер сызсаңыз, терминал ашылады.\n\n" +
+                "Алдымен негізгі Home Screen бетіне өтіп, төмендегі аймақты таңдау батырмасын басыңыз."
         );
         description.setTextColor(Color.WHITE);
         description.setTextSize(17);
@@ -108,10 +104,10 @@ public final class MainActivity extends Activity {
         description.setPadding(0, dp(24), 0, dp(24));
         root.addView(description, matchWrap());
 
-        widgetButton = new Button(this);
-        widgetButton.setText("Home Screen-ге QazTer сағатын қосу");
-        widgetButton.setOnClickListener(v -> requestClockWidget());
-        root.addView(widgetButton, matchWrap());
+        areaButton = new Button(this);
+        areaButton.setText("Home Screen аймағын таңдау");
+        areaButton.setOnClickListener(v -> startAreaSelection());
+        root.addView(areaButton, matchWrap());
 
         serviceStatus = new TextView(this);
         serviceStatus.setTextColor(Color.rgb(160, 255, 190));
@@ -127,9 +123,9 @@ public final class MainActivity extends Activity {
 
         TextView note = new TextView(this);
         note.setText(
-                "QazTer сағаты тек Home Screen бірінші бетінде көрінеді. " +
-                "Басқа Home бетіне, ойынға немесе басқа қолданбаға ауысқанда " +
-                "сағат жасырылады."
+                "Аймақты қолданба белгішелері, виджеттер және батырмалар жоқ бос жерге қойыңыз. " +
+                "Аймақтан тыс жердегі белгішелерге QazTer тимейді. Шеңбер танылмаса, аймақ ішіндегі " +
+                "әдеттегі түрту мен сырғыту Home Screen-ге қайта жіберіледі."
         );
         note.setTextColor(Color.LTGRAY);
         note.setTextSize(13);
@@ -143,60 +139,39 @@ public final class MainActivity extends Activity {
 
     private void updateServiceStatus() {
         if (serviceStatus == null) return;
-        if (isGestureServiceEnabled()) {
-            serviceStatus.setText("QazTer сағаты қосылған.");
-        } else {
-            serviceStatus.setText("QazTer сағаты әлі қосылмаған.");
-        }
-        if (widgetButton != null) {
-            AppWidgetManager manager = AppWidgetManager.getInstance(this);
-            ComponentName provider = new ComponentName(
-                    this, QazTerClockWidgetProvider.class
-            );
-            boolean installed = manager.getAppWidgetIds(provider).length > 0;
-            widgetButton.setText(installed
-                    ? "QazTer сағаты Home Screen-де орнатылған"
-                    : "Home Screen-ге QazTer сағатын қосу");
-            widgetButton.setEnabled(!installed);
+        boolean enabled = isGestureServiceEnabled();
+        serviceStatus.setText(enabled
+                ? "QazTer қызметі қосылған. Home Screen аймағын таңдауға болады."
+                : "Алдымен Accessibility қызметін қосыңыз.");
+        if (areaButton != null) {
+            areaButton.setEnabled(enabled);
+            areaButton.setText(enabled
+                    ? "Home Screen аймағын таңдау"
+                    : "Алдымен Accessibility қызметін қосыңыз");
         }
     }
 
-    private void requestClockWidget() {
-        AppWidgetManager manager = AppWidgetManager.getInstance(this);
-        ComponentName provider = new ComponentName(
-                this, QazTerClockWidgetProvider.class
-        );
-
-        if (manager.getAppWidgetIds(provider).length > 0) {
-            Toast.makeText(this, "QazTer сағаты Home Screen-де орнатылған.",
-                    Toast.LENGTH_LONG).show();
+    private void startAreaSelection() {
+        if (!isGestureServiceEnabled()) {
+            openAccessibilitySettings();
             return;
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && manager.isRequestPinAppWidgetSupported()) {
-            try {
-                boolean requested = manager.requestPinAppWidget(provider, null, null);
-                Toast.makeText(
-                        this,
-                        requested
-                                ? "Сағатты Home Screen-нің бірінші бетіне орналастыруды растаңыз."
-                                : "Launcher виджетті қосуды қабылдамады. Home Screen ішіндегі Виджеттер бөлімінен QazTer Clock қосыңыз.",
-                        Toast.LENGTH_LONG
-                ).show();
-            } catch (RuntimeException exception) {
-                Toast.makeText(
-                        this,
-                        "Виджетті қосу мүмкін болмады. Home Screen ішіндегі Виджеттер бөлімінен QazTer Clock таңдаңыз.",
-                        Toast.LENGTH_LONG
-                ).show();
-            }
-        } else {
-            Toast.makeText(
-                    this,
-                    "Home Screen-ді ұзақ басыңыз → Виджеттер → QazTer Clock.",
-                    Toast.LENGTH_LONG
-            ).show();
+        getSharedPreferences(HomeCircleAccessibilityService.PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putBoolean(HomeCircleAccessibilityService.KEY_PICK_REQUESTED, true)
+                .apply();
+
+        Intent homeIntent = new Intent(Intent.ACTION_MAIN);
+        homeIntent.addCategory(Intent.CATEGORY_HOME);
+        homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(homeIntent);
+            finish();
+        } catch (RuntimeException exception) {
+            Toast.makeText(this,
+                    "Home Screen ашылмады. Қайта көріңіз.",
+                    Toast.LENGTH_LONG).show();
         }
     }
 
