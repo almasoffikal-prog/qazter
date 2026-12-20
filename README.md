@@ -1,8 +1,13 @@
 # QazTer Android
 
-## Нұсқа — 0.4.16
+## Нұсқа — 0.4.17
 
 QazTer Android Home Screen Launcher-ін сақтайды. Терминал Home Screen-дегі қолданушы өзі таңдаған шағын бос аймақта шеңбер салғанда ашылады. Сағат немесе тұрақты виджет қолданылмайды.
+
+### 0.4.17 жаңартуы
+- Бөлек pinned shortcut алынып тасталды: Android Launcher-де бір ғана entry белсенді болады.
+- Accessibility рұқсаты толық берілмесе QazTer alias, берілсе Settings alias қосылады; Settings alias телефонның жүйелік `Settings.ACTION_SETTINGS` бетін ашады.
+- Терминал `MainActivity` арқылы Accessibility Service-тен тікелей ашылады; `qazterm.html` өзгертілмейді.
 
 ### 0.4.16 жаңартуы
 - Android 15 Settings төте жолы енді `Settings.ACTION_SETTINGS` нысанасын шешкен телефонның нақты Settings пакет ішіндегі `MAIN/LAUNCHER` белгішесі мен жергілікті атауын алады.
