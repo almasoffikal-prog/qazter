@@ -50,6 +50,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private static final long MIN_GESTURE_MS = 250L;
     private static final long MAX_GESTURE_MS = 9000L;
     private static final int ZONE_SIZE_DP = 184;
+    private static final int PICKER_PHONE_SIZE_DP = 340;
+    private static final int PICKER_LARGE_SIZE_DP = 460;
     private static final float MIN_CIRCLE_RADIUS_DP = 14f;
     private static final float MAX_CIRCLE_RADIUS_DP = 82f;
     private static final int MAX_SIGNATURE_NODES = 450;
@@ -161,11 +163,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         hideOverlay();
         pickerPageSignature = pageSignature;
 
-        int size = dp(ZONE_SIZE_DP);
+        int size = dp(getResponsivePickerSizeDp());
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         int x = Math.max(0, (metrics.widthPixels - size) / 2);
-        int y = Math.max(0, Math.min(metrics.heightPixels - size,
-                Math.round(metrics.heightPixels * 0.56f - size / 2f)));
+        int y = Math.max(0, (metrics.heightPixels - size) / 2);
 
         PickerOverlayView picker = new PickerOverlayView();
         WindowManager.LayoutParams params = createOverlayParams(size, size, x, y);
@@ -179,6 +180,22 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             windowParams = null;
             overlayAttached = false;
         }
+    }
+
+    private int getResponsivePickerSizeDp() {
+        Configuration config = getResources().getConfiguration();
+        int widthDp = config.screenWidthDp;
+        int heightDp = config.screenHeightDp;
+        if (widthDp <= 0 || heightDp <= 0) {
+            android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+            widthDp = Math.round(metrics.widthPixels / metrics.density);
+            heightDp = Math.round(metrics.heightPixels / metrics.density);
+        }
+
+        int preferred = widthDp >= 640
+                ? PICKER_LARGE_SIZE_DP : PICKER_PHONE_SIZE_DP;
+        int available = Math.min(widthDp - 24, heightDp - 120);
+        return Math.max(ZONE_SIZE_DP, Math.min(preferred, Math.max(ZONE_SIZE_DP, available)));
     }
 
     private void savePickedArea() {
@@ -504,6 +521,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     }
 
     private final class PickerOverlayView extends View {
+        private static final int STATE_IDLE = 0;
+        private static final int STATE_SELECTED = 1;
+        private static final int STATE_CONFIRMED = 2;
+        private static final int ACTION_NONE = 0;
+        private static final int ACTION_CONFIRM = 1;
+        private static final int ACTION_CHANGE = 2;
+
         private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ringEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -511,7 +535,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         private final Paint coreEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint subtitlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint buttonFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint buttonOutlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint buttonTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Matrix ringMatrix = new android.graphics.Matrix();
+        private final android.graphics.RectF confirmRect = new android.graphics.RectF();
+        private final android.graphics.RectF changeRect = new android.graphics.RectF();
 
         private android.graphics.SweepGradient ringShader;
         private android.graphics.RadialGradient haloShader;
@@ -522,10 +552,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         private float shaderRadius = -1f;
         private final float density;
 
+        private int state = STATE_IDLE;
+        private int pressedAction = ACTION_NONE;
         private float downRawX;
         private float downRawY;
         private int startX;
         private int startY;
+        private boolean dragging;
         private boolean moved;
 
         PickerOverlayView() {
@@ -533,22 +566,17 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             density = getResources().getDisplayMetrics().density;
             setContentDescription("QazTer бос орынды таңдау аймағы");
             setClickable(true);
-            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
 
+            // Keep the view hardware accelerated: only gradients, circles and text are drawn.
             ringPaint.setStyle(Paint.Style.STROKE);
             ringPaint.setStrokeWidth(2.1f * density);
             ringPaint.setStrokeCap(Paint.Cap.ROUND);
-            ringPaint.setShadowLayer(7f * density, 0f, 0f,
-                    Color.argb(95, 230, 245, 255));
 
             ringEdgePaint.setStyle(Paint.Style.STROKE);
             ringEdgePaint.setStrokeWidth(0.8f * density);
             ringEdgePaint.setColor(Color.argb(65, 255, 255, 255));
 
             corePaint.setStyle(Paint.Style.FILL);
-            corePaint.setShadowLayer(15f * density, 0f, 7f * density,
-                    Color.argb(190, 0, 0, 0));
-
             coreEdgePaint.setStyle(Paint.Style.STROKE);
             coreEdgePaint.setStrokeWidth(1f * density);
             coreEdgePaint.setColor(Color.argb(48, 255, 255, 255));
@@ -556,17 +584,31 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             titlePaint.setTextAlign(Paint.Align.CENTER);
             titlePaint.setTypeface(android.graphics.Typeface.create(
                     "sans-serif-light", android.graphics.Typeface.NORMAL));
-            titlePaint.setTextSize(8.5f * density);
-            titlePaint.setLetterSpacing(0.08f);
             titlePaint.setColor(Color.WHITE);
 
             subtitlePaint.setTextAlign(Paint.Align.CENTER);
             subtitlePaint.setTypeface(android.graphics.Typeface.create(
                     "serif", android.graphics.Typeface.NORMAL));
-            subtitlePaint.setTextSize(22f * density);
             subtitlePaint.setColor(Color.WHITE);
-            subtitlePaint.setShadowLayer(9f * density, 0f, 0f,
-                    Color.argb(75, 255, 255, 255));
+
+            buttonFillPaint.setStyle(Paint.Style.FILL);
+            buttonFillPaint.setColor(Color.WHITE);
+            buttonOutlinePaint.setStyle(Paint.Style.STROKE);
+            buttonOutlinePaint.setStrokeWidth(0.9f * density);
+            buttonOutlinePaint.setColor(Color.argb(85, 255, 255, 255));
+            buttonTextPaint.setTextAlign(Paint.Align.CENTER);
+            buttonTextPaint.setTypeface(android.graphics.Typeface.create(
+                    "sans-serif-medium", android.graphics.Typeface.NORMAL));
+            buttonTextPaint.setColor(Color.BLACK);
+
+            hintPaint.setTextAlign(Paint.Align.CENTER);
+            hintPaint.setTypeface(android.graphics.Typeface.create(
+                    "sans-serif-light", android.graphics.Typeface.NORMAL));
+            hintPaint.setColor(Color.argb(130, 255, 255, 255));
+        }
+
+        boolean isConfirmed() {
+            return state == STATE_CONFIRMED;
         }
 
         @Override
@@ -577,6 +619,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             float size = Math.min(getWidth(), getHeight());
             if (size <= 0f) return;
 
+            float scale = Math.max(0.55f, Math.min(1.25f, size / (340f * density)));
             float outerRadius = size * 0.43f;
             float ringRadius = size * 0.405f;
             float coreRadius = size * 0.338f;
@@ -613,19 +656,17 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                         cy - coreRadius * 0.46f,
                         coreRadius * 1.85f,
                         new int[]{
-                                Color.rgb(22, 34, 38),
-                                Color.rgb(5, 11, 14),
-                                Color.rgb(1, 3, 5)
+                                Color.rgb(22, 25, 29),
+                                Color.rgb(5, 6, 9),
+                                Color.rgb(0, 0, 0)
                         },
                         new float[]{0f, 0.48f, 1f},
                         android.graphics.Shader.TileMode.CLAMP
                 );
                 textShader = new android.graphics.LinearGradient(
-                        cx, cy - 18f * density, cx, cy + 24f * density,
-                        new int[]{
-                                Color.WHITE,
-                                Color.rgb(205, 213, 220)
-                        },
+                        cx, cy - 24f * density * scale,
+                        cx, cy + 34f * density * scale,
+                        new int[]{Color.WHITE, Color.rgb(184, 184, 184)},
                         null,
                         android.graphics.Shader.TileMode.CLAMP
                 );
@@ -634,72 +675,199 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 subtitlePaint.setShader(textShader);
             }
 
-            // Soft plasma-like halo, matching the supplied HTML design.
             canvas.drawCircle(cx, cy, outerRadius, haloPaint);
 
-            // Fine static edge and a slowly rotating silver-white neon ring.
-            canvas.drawCircle(cx, cy, ringRadius, ringEdgePaint);
-            float rotation = (SystemClock.uptimeMillis() % 5500L)
-                    * (360f / 5500f);
+            long animationTime = SystemClock.uptimeMillis();
+            float rotation = (animationTime % 5500L) * (360f / 5500L);
             ringMatrix.setRotate(rotation, cx, cy);
             ringShader.setLocalMatrix(ringMatrix);
             ringPaint.setShader(ringShader);
+            canvas.drawCircle(cx, cy, ringRadius, ringEdgePaint);
             canvas.drawCircle(cx, cy, ringRadius, ringPaint);
-            ringPaint.setShader(null);
 
-            // Dark glass-like center with a restrained reflective edge.
             canvas.drawCircle(cx, cy, coreRadius, corePaint);
             canvas.drawCircle(cx, cy, coreRadius, coreEdgePaint);
 
-            // Typography follows the uploaded HTML mockup.
-            canvas.drawText("БОС ОРЫНДЫ", cx, cy - 4f * density, titlePaint);
-            canvas.drawText("таңдаңыз", cx, cy + 22f * density, subtitlePaint);
+            drawCurrentState(canvas, cx, cy, size, scale);
+            if (isAttachedToWindow()) postInvalidateDelayed(33L);
+        }
 
-            // Keep the subtle animated ring alive while the picker is visible.
-            postInvalidateDelayed(33L);
+        private void drawCurrentState(Canvas canvas, float cx, float cy,
+                                      float size, float scale) {
+            float unit = density * scale;
+
+            if (state == STATE_IDLE) {
+                titlePaint.setTextSize(11f * unit);
+                titlePaint.setLetterSpacing(0.42f);
+                subtitlePaint.setTypeface(android.graphics.Typeface.create(
+                        "serif", android.graphics.Typeface.NORMAL));
+                subtitlePaint.setTextSize(36f * unit);
+                canvas.drawText("БОС ОРЫНДЫ", cx, cy - 4f * unit, titlePaint);
+                canvas.drawText("таңдаңыз", cx, cy + 28f * unit, subtitlePaint);
+                confirmRect.setEmpty();
+                changeRect.setEmpty();
+                drawHint(canvas, cx, size, unit, "БОС ОРЫНДЫ ҚОЗҒАЛТЫҢЫЗ");
+                return;
+            }
+
+            if (state == STATE_SELECTED) {
+                titlePaint.setTextSize(10f * unit);
+                titlePaint.setLetterSpacing(0.45f);
+                subtitlePaint.setTypeface(android.graphics.Typeface.create(
+                        "serif", android.graphics.Typeface.ITALIC));
+                subtitlePaint.setTextSize(33f * unit);
+                canvas.drawText("СІЗ", cx, cy - 43f * unit, titlePaint);
+                canvas.drawText("таңдадыңыз", cx, cy - 5f * unit, subtitlePaint);
+                drawActionButtons(canvas, cx, cy, unit);
+                drawHint(canvas, cx, size, unit, "ОРЫНДЫ РАСТАҢЫЗ НЕМЕСЕ ӨЗГЕРТІҢІЗ");
+                return;
+            }
+
+            titlePaint.setTextSize(10f * unit);
+            titlePaint.setLetterSpacing(0.40f);
+            subtitlePaint.setTypeface(android.graphics.Typeface.create(
+                    "serif", android.graphics.Typeface.NORMAL));
+            subtitlePaint.setTextSize(36f * unit);
+            canvas.drawText("Расталды", cx, cy + 7f * unit, subtitlePaint);
+            titlePaint.setTextSize(9f * unit);
+            canvas.drawText("ОРЫН БЕКІТІЛДІ", cx, cy + 34f * unit, titlePaint);
+            confirmRect.setEmpty();
+            changeRect.setEmpty();
+        }
+
+        private void drawActionButtons(Canvas canvas, float cx, float cy, float unit) {
+            float buttonHeight = 34f * unit;
+            float confirmWidth = 78f * unit;
+            float changeWidth = 92f * unit;
+            float gap = 10f * unit;
+            float totalWidth = confirmWidth + gap + changeWidth;
+            float centerY = cy + 45f * unit;
+            float top = centerY - buttonHeight / 2f;
+            float bottom = centerY + buttonHeight / 2f;
+
+            confirmRect.set(cx - totalWidth / 2f, top,
+                    cx - totalWidth / 2f + confirmWidth, bottom);
+            changeRect.set(confirmRect.right + gap, top,
+                    confirmRect.right + gap + changeWidth, bottom);
+
+            float radius = buttonHeight / 2f;
+            canvas.drawRoundRect(confirmRect, radius, radius, buttonFillPaint);
+            canvas.drawRoundRect(changeRect, radius, radius, buttonOutlinePaint);
+
+            buttonTextPaint.setTextSize(10.5f * unit);
+            buttonTextPaint.setLetterSpacing(0.13f);
+            buttonTextPaint.setColor(Color.BLACK);
+            canvas.drawText("РАСТАУ", confirmRect.centerX(),
+                    centerY + 3.5f * unit, buttonTextPaint);
+            buttonTextPaint.setColor(Color.argb(205, 255, 255, 255));
+            canvas.drawText("ӨЗГЕРТУ", changeRect.centerX(),
+                    centerY + 3.5f * unit, buttonTextPaint);
+        }
+
+        private void drawHint(Canvas canvas, float cx, float size,
+                              float unit, String text) {
+            hintPaint.setTextSize(8f * unit);
+            hintPaint.setLetterSpacing(0.18f);
+            canvas.drawText(text, cx, size - 4f * unit, hintPaint);
+        }
+
+        private void confirmSelection() {
+            if (state != STATE_SELECTED) return;
+            state = STATE_CONFIRMED;
+            invalidate();
+            mainHandler.postDelayed(() -> {
+                if (overlayView == this && isConfirmed()) {
+                    savePickedArea();
+                }
+            }, 1500L);
+        }
+
+        private void changeSelection() {
+            if (state != STATE_SELECTED) return;
+            state = STATE_IDLE;
+            invalidate();
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
             if (!homeForeground || windowParams == null) return false;
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    downRawX = event.getRawX();
-                    downRawY = event.getRawY();
-                    startX = windowParams.x;
-                    startY = windowParams.y;
-                    moved = false;
+            int action = event.getActionMasked();
+
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (state == STATE_CONFIRMED) return true;
+                float x = event.getX();
+                float y = event.getY();
+
+                if (state == STATE_SELECTED && confirmRect.contains(x, y)) {
+                    pressedAction = ACTION_CONFIRM;
                     return true;
-                case MotionEvent.ACTION_MOVE:
-                    float dx = event.getRawX() - downRawX;
-                    float dy = event.getRawY() - downRawY;
-                    if (Math.hypot(dx, dy) > dp(5)) moved = true;
-                    if (moved) {
-                        android.util.DisplayMetrics metrics =
-                                getResources().getDisplayMetrics();
-                        int maxX = Math.max(0, metrics.widthPixels - windowParams.width);
-                        int maxY = Math.max(0, metrics.heightPixels - windowParams.height);
-                        windowParams.x = Math.max(0,
-                                Math.min(maxX, startX + Math.round(dx)));
-                        windowParams.y = Math.max(0,
-                                Math.min(maxY, startY + Math.round(dy)));
-                        try {
-                            windowManager.updateViewLayout(this, windowParams);
-                        } catch (RuntimeException ignored) {
-                            hideOverlay();
-                        }
+                }
+                if (state == STATE_SELECTED && changeRect.contains(x, y)) {
+                    pressedAction = ACTION_CHANGE;
+                    return true;
+                }
+
+                pressedAction = ACTION_NONE;
+                dragging = true;
+                moved = false;
+                downRawX = event.getRawX();
+                downRawY = event.getRawY();
+                startX = windowParams.x;
+                startY = windowParams.y;
+                return true;
+            }
+
+            if (action == MotionEvent.ACTION_MOVE && dragging) {
+                float dx = event.getRawX() - downRawX;
+                float dy = event.getRawY() - downRawY;
+                if (Math.hypot(dx, dy) > dp(5)) moved = true;
+
+                if (moved) {
+                    android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+                    int maxX = Math.max(0, metrics.widthPixels - windowParams.width);
+                    int maxY = Math.max(0, metrics.heightPixels - windowParams.height);
+                    windowParams.x = Math.max(0, Math.min(maxX, startX + Math.round(dx)));
+                    windowParams.y = Math.max(0, Math.min(maxY, startY + Math.round(dy)));
+                    try {
+                        windowManager.updateViewLayout(this, windowParams);
+                    } catch (RuntimeException ignored) {
+                        hideOverlay();
+                    }
+                }
+                return true;
+            }
+
+            if (action == MotionEvent.ACTION_UP) {
+                if (pressedAction != ACTION_NONE) {
+                    int actionToRun = pressedAction;
+                    pressedAction = ACTION_NONE;
+                    if (actionToRun == ACTION_CONFIRM && confirmRect.contains(
+                            event.getX(), event.getY())) {
+                        confirmSelection();
+                    } else if (actionToRun == ACTION_CHANGE && changeRect.contains(
+                            event.getX(), event.getY())) {
+                        changeSelection();
                     }
                     return true;
-                case MotionEvent.ACTION_UP:
-                    savePickedArea();
+                }
+
+                if (dragging) {
+                    dragging = false;
+                    if (state == STATE_IDLE) state = STATE_SELECTED;
+                    invalidate();
                     return true;
-                case MotionEvent.ACTION_CANCEL:
-                    return true;
-                default:
-                    return true;
+                }
             }
+
+            if (action == MotionEvent.ACTION_CANCEL) {
+                dragging = false;
+                pressedAction = ACTION_NONE;
+                return true;
+            }
+            return true;
         }
     }
+
 
     private final class GestureOverlayView extends View {
         private final Path replayPath = new Path();
