@@ -6,6 +6,7 @@ on:
       - "release/**"
     paths:
       - "version.properties"
+  workflow_dispatch:
 
 permissions:
   contents: write
