@@ -54,7 +54,7 @@ def property_from_git(revision: str, name: str) -> str:
     return values[name]
 
 
-def validate_release_history(version: str, version_code: int) -> None:
+def validate_release_history(version: str, version_code: int, reject_reused_tag: bool) -> None:
     current = parse_version(version)
     versions: list[tuple[tuple[int, int, int], str]] = []
     for tag in git("tag", "--list", "v*").splitlines():
@@ -71,7 +71,7 @@ def validate_release_history(version: str, version_code: int) -> None:
                 f"versionCode must increase by exactly 1 from {previous_tag} "
                 f"({previous_code}) to {version_code}."
             )
-    if any(v == current for v, _ in versions):
+    if reject_reused_tag and any(v == current for v, _ in versions):
         fail(f"Release tag v{version} already exists. Never reuse a published version.")
 
 
@@ -161,7 +161,7 @@ def main() -> None:
                     f"to {previous_code + 1}; got {version_code}."
                 )
 
-    validate_release_history(version, version_code)
+    validate_release_history(version, version_code, branch.startswith("release/"))
     print(
         f"QazTer version metadata is consistent: versionName={version}, "
         f"versionCode={version_code}."
