@@ -8,3 +8,11 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Android signing keys and exported private-key material (never commit these)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.keystore.base64
+qazter-keystore-base64.txt
