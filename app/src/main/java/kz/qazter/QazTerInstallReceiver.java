@@ -37,7 +37,8 @@ public final class QazTerInstallReceiver extends BroadcastReceiver {
 
         Intent notify = new Intent(context, MainActivity.class);
         notify.setAction("kz.qazter.action.INSTALL_STATE_CHANGED");
-        notify.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        notify.putExtra(MainActivity.EXTRA_OPEN_TERMINAL, true);
+        notify.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         context.startActivity(notify);
     }
 }
