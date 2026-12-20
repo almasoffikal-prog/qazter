@@ -1,5 +1,13 @@
 # Өзгерістер тарихы
 
+## 0.4.12 — 2026-12-21
+
+- MainActivity енді Accessibility рұқсаттарының `ACCESSIBILITY_ENABLED` және `ENABLED_ACCESSIBILITY_SERVICES` Secure Settings мәндерін ContentObserver арқылы бақылайды.
+- Settings-тен қайтқанда launcher alias күйі 250 мс, 750 мс, 1.5 с, 3 с, 5 с және 8 с уақыт нүктелерінде қайта тексеріледі.
+- Қызмет кеш белсенген кей OEM телефондарда Setup экраны қалып қоймай, рұқсат анықталған соң Home Screen-ге өтеді.
+- Service lifecycle ішіндегі бұрынғы қайта тексерістер сақталды.
+
+
 ## 0.4.11 — 2026-12-21
 
 - QazTer жаңартқышы Android DownloadManager қолданбайтын жеке HTTPS APK жүктеушіге ауыстырылды.
