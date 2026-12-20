@@ -39,6 +39,15 @@
             android:exported="true"
             android:screenOrientation="unspecified" />
 
+        <activity
+            android:name=".SettingsRedirectActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true" />
+
+        <!-- One launcher entry is active at a time.
+             Before Accessibility permission: QazTer alias.
+             After full permission: Settings alias. -->
         <activity-alias
             android:name=".QazTerLauncher"
             android:targetActivity=".MainActivity"
@@ -47,6 +56,19 @@
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher_round"
             android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".SettingsLauncher"
+            android:targetActivity=".SettingsRedirectActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_settings_launcher"
+            android:label="@string/settings_launcher_label">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
