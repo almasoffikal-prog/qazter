@@ -332,13 +332,16 @@ function finishNativeInstall(ui,status,message){
   print(ui.status.textContent,'line white');
  }
 }
-window.onQazterInstallEvent=function(event,packageName){
+window.onQazterInstallEvent=function(event,packageName,systemMessage){
  if(!window.__qazterInstallUi)return;
  const ui=window.__qazterInstallUi;
  if(event==='uninstalled'){
   finishNativeInstall(ui,'uninstalled');
  }else if(event==='installed'){
   finishNativeInstall(ui,'installed');
+ }else if(event==='installed'){finishNativeInstall(ui,'installed');
+ }else if(event==='install_failed'){finishNativeInstall(ui,'error',systemMessage||'Android орнатуды аяқтамады.');
+ }else if(event==='awaiting_user'){ui.status.textContent='Android жүйесінде орнатуды растаңыз';
  }else if(event==='install_cancelled'){
   finishNativeInstall(ui,'install_cancelled','Орнату қолданушы тарапынан тоқтатылды.');
  }else if(event==='uninstall_cancelled'){
