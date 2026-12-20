@@ -614,15 +614,6 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        if (requestCode == REQUEST_UNINSTALL_PACKAGE) {
-            String packageName = pendingUninstallPackage;
-            pendingUninstallPackage = null;
-            boolean removed = packageName != null && !isPackageInstalled(packageName);
-            nativeDownloadState = removed ? "uninstalled" : "uninstall_cancelled";
-            notifyInstallEvent(removed ? "uninstalled" : "uninstall_cancelled", packageName);
-            return;
-        }
-
     }
 
     private final class NativeBridge {
