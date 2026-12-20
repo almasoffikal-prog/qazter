@@ -163,7 +163,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo node, Region region, int depth) {
         if (node == null || depth > 14 || !node.isVisibleToUser()) return;
 
-        if (node.isClickable() || node.isLongClickable()) {
+        // Some launcher popup actions (including the small app-info button)
+        // are focusable but are not reported as clickable by every launcher.
+        // Keep all accessibility-actionable controls in the passthrough region.
+        if (isInteractiveNode(node)) {
             Rect bounds = new Rect();
             node.getBoundsInScreen(bounds);
             if (!bounds.isEmpty()) {
@@ -452,18 +455,38 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
      * long-press menus and dock controls behave like a normal launcher.
      */
     private boolean isClickableHomeTargetAt(float x, float y) {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return false;
+        int screenX = Math.round(x);
+        int screenY = Math.round(y);
 
-        try {
-            CharSequence packageName = root.getPackageName();
-            if (homePackageName == null || packageName == null
-                    || !homePackageName.contentEquals(packageName)) {
-                return false;
+        // Check every Home-owned accessibility window, not only the active
+        // root. Launcher shortcut and app-info popups can expose their
+        // actionable controls in a separate window.
+        List<AccessibilityWindowInfo> windows = getWindows();
+        for (AccessibilityWindowInfo window : windows) {
+            if (window == null) continue;
+            AccessibilityNodeInfo root = window.getRoot();
+            if (root == null) continue;
+            try {
+                CharSequence packageName = root.getPackageName();
+                if (homePackageName != null && packageName != null
+                        && homePackageName.contentEquals(packageName)
+                        && containsClickableTarget(root, screenX, screenY, 0)) {
+                    return true;
+                }
+            } finally {
+                root.recycle();
             }
-            return containsClickableTarget(root, Math.round(x), Math.round(y), 0);
+        }
+
+        AccessibilityNodeInfo activeRoot = getRootInActiveWindow();
+        if (activeRoot == null) return false;
+        try {
+            CharSequence packageName = activeRoot.getPackageName();
+            return homePackageName != null && packageName != null
+                    && homePackageName.contentEquals(packageName)
+                    && containsClickableTarget(activeRoot, screenX, screenY, 0);
         } finally {
-            root.recycle();
+            activeRoot.recycle();
         }
     }
 
@@ -473,7 +496,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
         Rect bounds = new Rect();
         node.getBoundsInScreen(bounds);
-        if (bounds.contains(x, y) && (node.isClickable() || node.isLongClickable())) {
+        if (bounds.contains(x, y) && isInteractiveNode(node)) {
             return true;
         }
 
@@ -490,6 +513,14 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             }
         }
         return false;
+    }
+
+    private boolean isInteractiveNode(AccessibilityNodeInfo node) {
+        return node.isClickable()
+                || node.isLongClickable()
+                || node.isFocusable()
+                || node.isCheckable()
+                || node.isEditable();
     }
 
     private void requestDelegatingSafely() {
