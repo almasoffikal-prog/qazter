@@ -28,6 +28,12 @@
         android:usesCleartextTraffic="false">
 
         <activity
+            android:name=".QazTerOnayWarningActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+
+        <activity
             android:name=".QazTerUpdateActivity"
             android:exported="false"
             android:theme="@style/AppTheme" />

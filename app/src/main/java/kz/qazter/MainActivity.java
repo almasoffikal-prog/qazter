@@ -52,7 +52,6 @@ public final class MainActivity extends Activity {
     private static final String KEY_WAITING_INSTALL_ACCESS = "waiting_install_access";
     private static final String KEY_WAITING_UNINSTALL = "waiting_onay_uninstall";
     private static final String KEY_INSTALL_FILE_READY = "onay_install_file_ready";
-    private static final int ONAY_UNINSTALL_REQUEST = 7406;
     private static final String APK_MIME = "application/vnd.android.package-archive";
     private static final String ONAY_PACKAGE_NAME = "kz.onay.demo";
     private static final String ONAY_SIGNER_SHA256 =
@@ -678,7 +677,7 @@ public final class MainActivity extends Activity {
             prefs.edit().putBoolean(KEY_WAITING_UNINSTALL, true)
                     .putBoolean(KEY_INSTALL_FILE_READY, false).apply();
             setOnayDownloadState("uninstall_confirmation",
-                    "Қолтаңба сәйкес емес. Ескі қолданбаны өшіруді растаңыз.");
+                    "Басқа қолтаңбалы APK анықталды. Қолданбаны өшіру ұсынылады.");
             openOnayUninstallConfirmation();
             return;
         }
@@ -732,18 +731,14 @@ public final class MainActivity extends Activity {
 
     private void openOnayUninstallConfirmation() {
         try {
-            Intent uninstallIntent = new Intent(
-                    Intent.ACTION_UNINSTALL_PACKAGE,
-                    Uri.parse("package:" + ONAY_PACKAGE_NAME));
-            uninstallIntent.putExtra(Intent.EXTRA_RETURN_RESULT, true);
-            startActivityForResult(uninstallIntent, ONAY_UNINSTALL_REQUEST);
-            Toast.makeText(this,
-                    "Қолтаңба сәйкес емес. Android терезесінен нақты ONAY қолданбасын өшіруді растаңыз.",
-                    Toast.LENGTH_LONG).show();
+            Intent warningIntent = new Intent(this, QazTerOnayWarningActivity.class);
+            warningIntent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            startActivity(warningIntent);
         } catch (RuntimeException exception) {
             getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE)
                     .edit().putBoolean(KEY_WAITING_UNINSTALL, false).apply();
-            setOnayDownloadState("error", "ONAY өшіру бетін ашу мүмкін болмады.");
+            setOnayDownloadState("error",
+                    "ONAY қолданбасын басқару бетін ашу мүмкін болмады.");
         }
     }
 
@@ -816,7 +811,7 @@ public final class MainActivity extends Activity {
                     .putBoolean(KEY_WAITING_UNINSTALL, true)
                     .putBoolean(KEY_INSTALL_FILE_READY, true).apply();
             setOnayDownloadState("uninstall_confirmation",
-                    "Пакет атауы сәйкес, бірақ қолтаңбасы басқа. Өшіруді растаңыз.");
+                    "Басқа қолтаңбалы APK анықталды. Қолданбаны өшіру ұсынылады.");
             openOnayUninstallConfirmation();
             return;
         }
