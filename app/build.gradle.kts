@@ -52,6 +52,9 @@ android {
 
     buildTypes {
         debug {
+            // Side-by-side diagnostic APK; it does not overwrite production QazTer.
+            applicationIdSuffix = ".diagnostic"
+            versionNameSuffix = "-diag"
             if (hasStableSigningKey) {
                 signingConfig = signingConfigs.getByName("qazterStable")
             }
