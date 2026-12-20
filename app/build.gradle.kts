@@ -2,6 +2,10 @@ plugins {
     id("com.android.application")
 }
 
+val qazterVersion = java.util.Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
+}
+
 android {
     namespace = "kz.qazter"
     compileSdk = 35
@@ -10,8 +14,8 @@ android {
         applicationId = "kz.qazter"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "0.4.2"
+        versionCode = qazterVersion.getProperty("versionCode").toInt()
+        versionName = qazterVersion.getProperty("versionName")
     }
 
     buildFeatures {
