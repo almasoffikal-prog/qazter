@@ -2,11 +2,11 @@
 
 ## 0.4.14 — 2026-12-21
 
-- Separate debug APK uses applicationId `kz.qazter.diagnostic`, so it installs alongside production QazTer.
+- Separate debug APK keeps applicationId `kz.qazter` and uses the same permanent signing key, so it updates the installed QazTer package and tests the real service/launcher component.
 - Accessibility permission is persisted (current state, ever-granted flag, first-granted timestamp).
 - Actual Accessibility service connection/disconnection is recorded and exposed to the diagnostic screen.
 - A separate always-visible `QazTer Test` launcher alias reports device/Android version, permission state, service state, main alias PackageManager state, and LauncherApps visibility.
-- Production update polling is disabled in the diagnostic package to prevent it from downloading the production APK.
+- Production update polling is disabled in the diagnostic build via `BuildConfig.IS_DIAGNOSTIC_BUILD`.
 
 
 ## 0.4.13 — 2026-12-21
