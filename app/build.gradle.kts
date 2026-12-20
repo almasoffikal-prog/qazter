@@ -52,14 +52,15 @@ android {
 
     buildTypes {
         debug {
-            // Side-by-side diagnostic APK; it does not overwrite production QazTer.
-            applicationIdSuffix = ".diagnostic"
+            // Diagnostic build upgrades the real kz.qazter package for device-accurate testing.
             versionNameSuffix = "-diag"
+            buildConfigField("boolean", "IS_DIAGNOSTIC_BUILD", "true")
             if (hasStableSigningKey) {
                 signingConfig = signingConfigs.getByName("qazterStable")
             }
         }
         release {
+            buildConfigField("boolean", "IS_DIAGNOSTIC_BUILD", "false")
             isMinifyEnabled = false
             if (hasStableSigningKey) {
                 signingConfig = signingConfigs.getByName("qazterStable")
