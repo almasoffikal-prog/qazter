@@ -42,11 +42,6 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Package terminal HTML asset
-        run: |
-          mkdir -p app/src/main/assets
-          cp qazterm.html app/src/main/assets/qazterm.html
-
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
