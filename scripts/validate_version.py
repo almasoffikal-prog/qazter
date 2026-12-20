@@ -134,7 +134,7 @@ def main() -> None:
         for remote_branch in git("branch", "-r", "--list", "origin/release/*").splitlines():
             ref = remote_branch.strip()
             candidate = ref.removeprefix("origin/release/")
-            if re.fullmatch(r"\\d+\\.\\d+\\.\\d+", candidate):
+            if re.fullmatch(r"\d+\.\d+\.\d+", candidate):
                 candidate_tuple = parse_version(candidate)
                 if candidate_tuple < version_tuple:
                     candidates.append((candidate_tuple, ref))
@@ -171,7 +171,10 @@ def main() -> None:
         if version_changed:
             previous_version = property_from_git(before, "versionName")
             previous_code = int(property_from_git(before, "versionCode"))
-            branch_previous = (previous_version, previous_code)
+            # A comment/format-only edit must not be mistaken for another
+            # version bump. Compare the actual Android version values.
+            if previous_version != version or previous_code != version_code:
+                branch_previous = (previous_version, previous_code)
 
     if branch_previous:
         previous_version, previous_code = branch_previous
