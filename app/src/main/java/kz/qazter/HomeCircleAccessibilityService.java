@@ -50,8 +50,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private static final long MIN_GESTURE_MS = 250L;
     private static final long MAX_GESTURE_MS = 9000L;
     private static final int ZONE_SIZE_DP = 184;
-    private static final int PICKER_PHONE_SIZE_DP = 340;
-    private static final int PICKER_LARGE_SIZE_DP = 460;
+    private static final int PICKER_PHONE_SIZE_DP = 240;
+    private static final int PICKER_LARGE_SIZE_DP = 300;
     private static final float MIN_CIRCLE_RADIUS_DP = 14f;
     private static final float MAX_CIRCLE_RADIUS_DP = 82f;
     private static final int MAX_SIGNATURE_NODES = 450;
@@ -66,6 +66,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private String pickerPageSignature;
     private boolean overlayAttached;
     private boolean homeForeground;
+    private boolean pickerConfirmationVisible;
     private long lastLaunchTime;
 
     @Override
@@ -126,9 +127,11 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private void syncOverlay() {
         if (!homeForeground || !isDefaultHomeInForeground()) {
+            pickerConfirmationVisible = false;
             hideOverlay();
             return;
         }
+        if (pickerConfirmationVisible) return;
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         if (prefs.getBoolean(KEY_PICK_REQUESTED, false)) {
@@ -198,21 +201,26 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         return Math.max(ZONE_SIZE_DP, Math.min(preferred, Math.max(ZONE_SIZE_DP, available)));
     }
 
-    private void savePickedArea() {
-        if (!homeForeground || !isDefaultHomeInForeground()) {
-            hideOverlay();
-            return;
+    private boolean savePickedArea() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+
+        // Consume the request immediately. A stale page signature must never reopen the picker.
+        prefs.edit().putBoolean(KEY_PICK_REQUESTED, false).apply();
+
+        if (!homeForeground || !isDefaultHomeInForeground()
+                || windowParams == null || pickerPageSignature == null) {
+            Toast.makeText(this, "Аймақ сақталмады. Қайта таңдаңыз.",
+                    Toast.LENGTH_SHORT).show();
+            return false;
         }
 
         String currentSignature = getCurrentHomePageSignature();
-        if (currentSignature == null || pickerPageSignature == null
-                || !pickerPageSignature.equals(currentSignature)
-                || windowParams == null) {
-            hideOverlay();
+        if (currentSignature == null || !pickerPageSignature.equals(currentSignature)) {
+            pickerPageSignature = null;
             Toast.makeText(this,
                     "Home Screen беті өзгерді. Аймақты қайта таңдаңыз.",
                     Toast.LENGTH_LONG).show();
-            return;
+            return false;
         }
 
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
@@ -221,19 +229,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         float centerY = (windowParams.y + windowParams.height / 2f)
                 / Math.max(1f, metrics.heightPixels);
 
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                .putBoolean(KEY_PICK_REQUESTED, false)
+        prefs.edit()
                 .putFloat(KEY_AREA_X, clamp(centerX, 0.03f, 0.97f))
                 .putFloat(KEY_AREA_Y, clamp(centerY, 0.06f, 0.94f))
                 .putString(KEY_PAGE_SIGNATURE, currentSignature)
                 .apply();
 
-        pickerPageSignature = null;
-        hideOverlay();
-        Toast.makeText(this,
-                "Аймақ сақталды. Осы бос жерде шеңбер сызыңыз.",
-                Toast.LENGTH_LONG).show();
-        scheduleOverlaySync();
+        return true;
     }
 
     private void showGestureOverlay(float normalizedX, float normalizedY) {
@@ -528,30 +530,18 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         private static final int ACTION_CONFIRM = 1;
         private static final int ACTION_CHANGE = 2;
 
-        private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint ringEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint corePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint coreEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint outerRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint innerRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint centerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint subtitlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint buttonFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint buttonOutlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint confirmFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint changeStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint buttonTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Matrix ringMatrix = new android.graphics.Matrix();
         private final android.graphics.RectF confirmRect = new android.graphics.RectF();
         private final android.graphics.RectF changeRect = new android.graphics.RectF();
 
-        private android.graphics.SweepGradient ringShader;
-        private android.graphics.RadialGradient haloShader;
-        private android.graphics.RadialGradient coreShader;
-        private android.graphics.LinearGradient textShader;
-        private float shaderCenterX = -1f;
-        private float shaderCenterY = -1f;
-        private float shaderRadius = -1f;
         private final float density;
-
         private int state = STATE_IDLE;
         private int pressedAction = ACTION_NONE;
         private float downRawX;
@@ -567,48 +557,38 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             setContentDescription("QazTer бос орынды таңдау аймағы");
             setClickable(true);
 
-            // Keep the view hardware accelerated: only gradients, circles and text are drawn.
-            ringPaint.setStyle(Paint.Style.STROKE);
-            ringPaint.setStrokeWidth(2.1f * density);
-            ringPaint.setStrokeCap(Paint.Cap.ROUND);
+            // Simple static drawing keeps this overlay light and smooth.
+            outerRingPaint.setStyle(Paint.Style.STROKE);
+            outerRingPaint.setStrokeWidth(1.0f * density);
+            outerRingPaint.setColor(Color.argb(175, 225, 225, 225));
 
-            ringEdgePaint.setStyle(Paint.Style.STROKE);
-            ringEdgePaint.setStrokeWidth(0.8f * density);
-            ringEdgePaint.setColor(Color.argb(65, 255, 255, 255));
+            innerRingPaint.setStyle(Paint.Style.STROKE);
+            innerRingPaint.setStrokeWidth(0.65f * density);
+            innerRingPaint.setColor(Color.argb(65, 210, 210, 210));
 
-            corePaint.setStyle(Paint.Style.FILL);
-            coreEdgePaint.setStyle(Paint.Style.STROKE);
-            coreEdgePaint.setStrokeWidth(1f * density);
-            coreEdgePaint.setColor(Color.argb(48, 255, 255, 255));
+            centerPaint.setStyle(Paint.Style.FILL);
+            centerPaint.setColor(Color.BLACK);
 
             titlePaint.setTextAlign(Paint.Align.CENTER);
             titlePaint.setTypeface(android.graphics.Typeface.create(
                     "sans-serif-light", android.graphics.Typeface.NORMAL));
-            titlePaint.setColor(Color.WHITE);
+            titlePaint.setColor(Color.argb(160, 255, 255, 255));
 
             subtitlePaint.setTextAlign(Paint.Align.CENTER);
             subtitlePaint.setTypeface(android.graphics.Typeface.create(
                     "serif", android.graphics.Typeface.NORMAL));
-            subtitlePaint.setColor(Color.WHITE);
+            subtitlePaint.setColor(Color.rgb(235, 235, 235));
 
-            buttonFillPaint.setStyle(Paint.Style.FILL);
-            buttonFillPaint.setColor(Color.WHITE);
-            buttonOutlinePaint.setStyle(Paint.Style.STROKE);
-            buttonOutlinePaint.setStrokeWidth(0.9f * density);
-            buttonOutlinePaint.setColor(Color.argb(85, 255, 255, 255));
+            confirmFillPaint.setStyle(Paint.Style.FILL);
+            confirmFillPaint.setColor(Color.WHITE);
+
+            changeStrokePaint.setStyle(Paint.Style.STROKE);
+            changeStrokePaint.setStrokeWidth(0.8f * density);
+            changeStrokePaint.setColor(Color.argb(100, 220, 220, 220));
+
             buttonTextPaint.setTextAlign(Paint.Align.CENTER);
             buttonTextPaint.setTypeface(android.graphics.Typeface.create(
                     "sans-serif-medium", android.graphics.Typeface.NORMAL));
-            buttonTextPaint.setColor(Color.BLACK);
-
-            hintPaint.setTextAlign(Paint.Align.CENTER);
-            hintPaint.setTypeface(android.graphics.Typeface.create(
-                    "sans-serif-light", android.graphics.Typeface.NORMAL));
-            hintPaint.setColor(Color.argb(130, 255, 255, 255));
-        }
-
-        boolean isConfirmed() {
-            return state == STATE_CONFIRMED;
         }
 
         @Override
@@ -619,167 +599,112 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             float size = Math.min(getWidth(), getHeight());
             if (size <= 0f) return;
 
-            float scale = Math.max(0.55f, Math.min(1.25f, size / (340f * density)));
-            float outerRadius = size * 0.43f;
-            float ringRadius = size * 0.405f;
-            float coreRadius = size * 0.338f;
+            float scale = Math.max(0.72f, Math.min(0.90f, size / (280f * density)));
+            float outerRadius = size * 0.445f;
+            float innerRadius = size * 0.415f;
+            float centerRadius = size * 0.405f;
 
-            if (ringShader == null || Math.abs(shaderRadius - ringRadius) > 0.5f
-                    || Math.abs(shaderCenterX - cx) > 0.5f
-                    || Math.abs(shaderCenterY - cy) > 0.5f) {
-                shaderCenterX = cx;
-                shaderCenterY = cy;
-                shaderRadius = ringRadius;
-                ringShader = new android.graphics.SweepGradient(
-                        cx, cy,
-                        new int[]{
-                                Color.TRANSPARENT,
-                                Color.argb(238, 255, 255, 255),
-                                Color.argb(75, 220, 235, 255),
-                                Color.TRANSPARENT,
-                                Color.argb(220, 255, 255, 255)
-                        },
-                        new float[]{0f, 0.25f, 0.50f, 0.75f, 1f}
-                );
-                haloShader = new android.graphics.RadialGradient(
-                        cx, cy, outerRadius * 1.35f,
-                        new int[]{
-                                Color.argb(35, 210, 235, 255),
-                                Color.argb(18, 130, 180, 220),
-                                Color.TRANSPARENT
-                        },
-                        new float[]{0f, 0.62f, 1f},
-                        android.graphics.Shader.TileMode.CLAMP
-                );
-                coreShader = new android.graphics.RadialGradient(
-                        cx - coreRadius * 0.30f,
-                        cy - coreRadius * 0.46f,
-                        coreRadius * 1.85f,
-                        new int[]{
-                                Color.rgb(22, 25, 29),
-                                Color.rgb(5, 6, 9),
-                                Color.rgb(0, 0, 0)
-                        },
-                        new float[]{0f, 0.48f, 1f},
-                        android.graphics.Shader.TileMode.CLAMP
-                );
-                textShader = new android.graphics.LinearGradient(
-                        cx, cy - 24f * density * scale,
-                        cx, cy + 34f * density * scale,
-                        new int[]{Color.WHITE, Color.rgb(184, 184, 184)},
-                        null,
-                        android.graphics.Shader.TileMode.CLAMP
-                );
-                haloPaint.setShader(haloShader);
-                corePaint.setShader(coreShader);
-                subtitlePaint.setShader(textShader);
-            }
+            canvas.drawCircle(cx, cy, centerRadius, centerPaint);
+            canvas.drawCircle(cx, cy, outerRadius, outerRingPaint);
+            canvas.drawCircle(cx, cy, innerRadius, innerRingPaint);
 
-            canvas.drawCircle(cx, cy, outerRadius, haloPaint);
-
-            long animationTime = SystemClock.uptimeMillis();
-            float rotation = (animationTime % 5500L) * (360f / 5500L);
-            ringMatrix.setRotate(rotation, cx, cy);
-            ringShader.setLocalMatrix(ringMatrix);
-            ringPaint.setShader(ringShader);
-            canvas.drawCircle(cx, cy, ringRadius, ringEdgePaint);
-            canvas.drawCircle(cx, cy, ringRadius, ringPaint);
-
-            canvas.drawCircle(cx, cy, coreRadius, corePaint);
-            canvas.drawCircle(cx, cy, coreRadius, coreEdgePaint);
-
-            drawCurrentState(canvas, cx, cy, size, scale);
-            if (isAttachedToWindow()) postInvalidateDelayed(33L);
+            drawState(canvas, cx, cy, size, scale);
         }
 
-        private void drawCurrentState(Canvas canvas, float cx, float cy,
-                                      float size, float scale) {
-            float unit = density * scale;
+        private void drawState(Canvas canvas, float cx, float cy,
+                               float size, float scale) {
+            float u = density * scale;
 
             if (state == STATE_IDLE) {
-                titlePaint.setTextSize(11f * unit);
-                titlePaint.setLetterSpacing(0.42f);
+                titlePaint.setTextSize(8.5f * u);
+                titlePaint.setLetterSpacing(0.18f);
                 subtitlePaint.setTypeface(android.graphics.Typeface.create(
                         "serif", android.graphics.Typeface.NORMAL));
-                subtitlePaint.setTextSize(36f * unit);
-                canvas.drawText("БОС ОРЫНДЫ", cx, cy - 4f * unit, titlePaint);
-                canvas.drawText("таңдаңыз", cx, cy + 28f * unit, subtitlePaint);
+                subtitlePaint.setTextSize(29f * u);
+                canvas.drawText("БОС ОРЫНДЫ", cx, cy - 3f * u, titlePaint);
+                canvas.drawText("таңдаңыз", cx, cy + 29f * u, subtitlePaint);
                 confirmRect.setEmpty();
                 changeRect.setEmpty();
-                drawHint(canvas, cx, size, unit, "БОС ОРЫНДЫ ҚОЗҒАЛТЫҢЫЗ");
                 return;
             }
 
             if (state == STATE_SELECTED) {
-                titlePaint.setTextSize(10f * unit);
-                titlePaint.setLetterSpacing(0.45f);
+                titlePaint.setTextSize(8f * u);
+                titlePaint.setLetterSpacing(0.20f);
                 subtitlePaint.setTypeface(android.graphics.Typeface.create(
                         "serif", android.graphics.Typeface.ITALIC));
-                subtitlePaint.setTextSize(33f * unit);
-                canvas.drawText("СІЗ", cx, cy - 43f * unit, titlePaint);
-                canvas.drawText("таңдадыңыз", cx, cy - 5f * unit, subtitlePaint);
-                drawActionButtons(canvas, cx, cy, unit);
-                drawHint(canvas, cx, size, unit, "ОРЫНДЫ РАСТАҢЫЗ НЕМЕСЕ ӨЗГЕРТІҢІЗ");
+                subtitlePaint.setTextSize(27f * u);
+                canvas.drawText("СІЗ", cx, cy - 40f * u, titlePaint);
+                canvas.drawText("таңдадыңыз", cx, cy - 7f * u, subtitlePaint);
+                drawButtons(canvas, cx, cy, u);
                 return;
             }
 
-            titlePaint.setTextSize(10f * unit);
-            titlePaint.setLetterSpacing(0.40f);
+            titlePaint.setTextSize(8f * u);
+            titlePaint.setLetterSpacing(0.20f);
             subtitlePaint.setTypeface(android.graphics.Typeface.create(
                     "serif", android.graphics.Typeface.NORMAL));
-            subtitlePaint.setTextSize(36f * unit);
-            canvas.drawText("Расталды", cx, cy + 7f * unit, subtitlePaint);
-            titlePaint.setTextSize(9f * unit);
-            canvas.drawText("ОРЫН БЕКІТІЛДІ", cx, cy + 34f * unit, titlePaint);
+            subtitlePaint.setTextSize(30f * u);
+            canvas.drawText("Расталды", cx, cy + 5f * u, subtitlePaint);
+            titlePaint.setTextSize(7.5f * u);
+            canvas.drawText("ОРЫН БЕКІТІЛДІ", cx, cy + 29f * u, titlePaint);
             confirmRect.setEmpty();
             changeRect.setEmpty();
         }
 
-        private void drawActionButtons(Canvas canvas, float cx, float cy, float unit) {
-            float buttonHeight = 34f * unit;
-            float confirmWidth = 78f * unit;
-            float changeWidth = 92f * unit;
-            float gap = 10f * unit;
-            float totalWidth = confirmWidth + gap + changeWidth;
-            float centerY = cy + 45f * unit;
-            float top = centerY - buttonHeight / 2f;
-            float bottom = centerY + buttonHeight / 2f;
+        private void drawButtons(Canvas canvas, float cx, float cy, float u) {
+            float h = 29f * u;
+            float confirmW = 72f * u;
+            float changeW = 84f * u;
+            float gap = 8f * u;
+            float total = confirmW + gap + changeW;
+            float centerY = cy + 34f * u;
+            float top = centerY - h / 2f;
+            float bottom = centerY + h / 2f;
 
-            confirmRect.set(cx - totalWidth / 2f, top,
-                    cx - totalWidth / 2f + confirmWidth, bottom);
+            confirmRect.set(cx - total / 2f, top,
+                    cx - total / 2f + confirmW, bottom);
             changeRect.set(confirmRect.right + gap, top,
-                    confirmRect.right + gap + changeWidth, bottom);
+                    confirmRect.right + gap + changeW, bottom);
 
-            float radius = buttonHeight / 2f;
-            canvas.drawRoundRect(confirmRect, radius, radius, buttonFillPaint);
-            canvas.drawRoundRect(changeRect, radius, radius, buttonOutlinePaint);
+            float radius = h / 2f;
+            canvas.drawRoundRect(confirmRect, radius, radius, confirmFillPaint);
+            canvas.drawRoundRect(changeRect, radius, radius, changeStrokePaint);
 
-            buttonTextPaint.setTextSize(10.5f * unit);
-            buttonTextPaint.setLetterSpacing(0.13f);
+            buttonTextPaint.setTextSize(8.5f * u);
             buttonTextPaint.setColor(Color.BLACK);
             canvas.drawText("РАСТАУ", confirmRect.centerX(),
-                    centerY + 3.5f * unit, buttonTextPaint);
-            buttonTextPaint.setColor(Color.argb(205, 255, 255, 255));
+                    centerY + 3f * u, buttonTextPaint);
+            buttonTextPaint.setColor(Color.argb(210, 235, 235, 235));
             canvas.drawText("ӨЗГЕРТУ", changeRect.centerX(),
-                    centerY + 3.5f * unit, buttonTextPaint);
-        }
-
-        private void drawHint(Canvas canvas, float cx, float size,
-                              float unit, String text) {
-            hintPaint.setTextSize(8f * unit);
-            hintPaint.setLetterSpacing(0.18f);
-            canvas.drawText(text, cx, size - 4f * unit, hintPaint);
+                    centerY + 3f * u, buttonTextPaint);
         }
 
         private void confirmSelection() {
             if (state != STATE_SELECTED) return;
+
+            // Persist immediately and consume KEY_PICK_REQUESTED before showing success.
+            pickerConfirmationVisible = true;
             state = STATE_CONFIRMED;
+            if (!savePickedArea()) {
+                pickerConfirmationVisible = false;
+                pickerPageSignature = null;
+                hideOverlay();
+                scheduleOverlaySync();
+                return;
+            }
+
             invalidate();
             mainHandler.postDelayed(() -> {
-                if (overlayView == this && isConfirmed()) {
-                    savePickedArea();
+                if (overlayView == this) {
+                    pickerConfirmationVisible = false;
+                    pickerPageSignature = null;
+                    hideOverlay();
+                    Toast.makeText(HomeCircleAccessibilityService.this,
+                            "Аймақ сақталды.", Toast.LENGTH_SHORT).show();
+                    scheduleOverlaySync();
                 }
-            }, 1500L);
+            }, 1000L);
         }
 
         private void changeSelection() {
@@ -795,9 +720,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
             if (action == MotionEvent.ACTION_DOWN) {
                 if (state == STATE_CONFIRMED) return true;
+
                 float x = event.getX();
                 float y = event.getY();
-
                 if (state == STATE_SELECTED && confirmRect.contains(x, y)) {
                     pressedAction = ACTION_CONFIRM;
                     return true;
@@ -826,8 +751,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                     android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
                     int maxX = Math.max(0, metrics.widthPixels - windowParams.width);
                     int maxY = Math.max(0, metrics.heightPixels - windowParams.height);
-                    windowParams.x = Math.max(0, Math.min(maxX, startX + Math.round(dx)));
-                    windowParams.y = Math.max(0, Math.min(maxY, startY + Math.round(dy)));
+                    windowParams.x = Math.max(0,
+                            Math.min(maxX, startX + Math.round(dx)));
+                    windowParams.y = Math.max(0,
+                            Math.min(maxY, startY + Math.round(dy)));
                     try {
                         windowManager.updateViewLayout(this, windowParams);
                     } catch (RuntimeException ignored) {
