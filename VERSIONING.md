@@ -16,7 +16,7 @@
 - 0.4.11 Android `versionCode`: **19**
 - 0.4.12 Android `versionCode`: **20**
 - 0.4.13 Android `versionCode`: **21**
-- 0.4.14 diagnostic Android `versionCode`: **22**
+- 0.4.14 Android `versionCode`: **22**
 - Негізгі бастапқы commit: `4a27ae7ac52459958370cf78116c3e4600b42969`
 - Бастапқы GitHub Actions құрастыруы: [Run #105](https://github.com/almasoffikal-prog/qazter/actions/runs/50644579622)
 - Бастапқы тармақ: `release/0.4.2`
