@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "feature/**"
+      - "debug/**"
     paths:
       - "app/**"
       - "version.properties"
