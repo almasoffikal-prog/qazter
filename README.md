@@ -1,8 +1,15 @@
 # QazTer Android
 
-## Нұсқа — 0.4.12
+## Нұсқа — 0.4.13
 
 QazTer Android Home Screen Launcher-ін сақтайды. Терминал Home Screen-дегі қолданушы өзі таңдаған шағын бос аймақта шеңбер салғанда ашылады. Сағат немесе тұрақты виджет қолданылмайды.
+
+### 0.4.13 жаңартуы
+- Launcher белгішесін басқару MainActivity мен Accessibility Service ішіндегі екі бөлек іске асырудан ортақ LauncherVisibilityController класына көшірілді.
+- Белгіше тек Android-тың жаһандық Accessibility күйі қосылып, дәл kz.qazter/.HomeCircleAccessibilityService enabled тізімінде болғанда ғана жасырылады; әйтпесе белгіше міндетті түрде қосулы қалады.
+- PackageManager арқылы QazTerLauncher activity-alias ENABLED/DISABLED күйі бекітіледі; Android 11+ жүйесінде SYNCHRONOUS жалауы фондық ағыннан қолданылады.
+- LauncherApps API арқылы QazTerLauncher шынымен іске қосылатын қолданбалар тізімінен кеткені тексеріледі; сәйкес келмесе қайта қолдану және диагностикалық журнал орындалады.
+- QazTer пакеті мен Accessibility Service өшірілмейді — тек App Drawer-дегі Launcher alias жасырылады. Қолданбаны Settings → Apps бөлімінен алып тастауға болмайды және бұл әдейі сақталады.
 
 ### 0.4.12 жаңартуы
 - Accessibility рұқсатын қосқаннан кейін белгіше күйі тек бір рет емес, Android Secure Settings өзгерісін бақылау арқылы қайта тексеріледі.
@@ -20,6 +27,11 @@ QazTer Android Home Screen Launcher-ін сақтайды. Терминал Home
 ### 0.4.10 жаңартуы
 - Adaptive және ескі Launcher белгішелеріндегі логотип төрт жағынан 5 dp ішке жылжытылды.
 - Логотиптің өзі, түсі және пропорциясы өзгертілген жоқ; тек белгішедегі өлшемі сәл кішірейді.
+
+### Белгіше көріну ережесі
+- Accessibility рұқсаты толық берілгенге дейін QazTer Launcher белгішесі көрініп тұрады, сондықтан қолданушы қолданбаға қайта кіре алады.
+- Дәл QazTer Accessibility Service қосылғаннан кейін ғана Android Launcher/App Drawer тізімінен QazTer белгішесі жасырылады.
+- Рұқсат өшірілсе, Accessibility Service unbind болғанда белгіше қайта қосылады.
 
 ### Орнату және баптау
 1. QazTer қолданбасын ашып, Accessibility қызметін қосыңыз.
