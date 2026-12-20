@@ -94,8 +94,8 @@ public final class MainActivity extends Activity {
 
         TextView description = new TextView(this);
         description.setText(
-                "Терминалды ашу үшін телефонның Home Screen бетінде QazTer сағатының " +
-                "үстінен сағат тілі бағытымен толық шеңбер сызыңыз.\n\n" +
+                "Терминалды ашу үшін Home Screen бірінші бетінде QazTer сағатының жасыл секунд тілін " +
+                "сағат тілі бағытымен айналдырыңыз.\n\n" +
                 "Қолданба белгішесін басу терминалды ашпайды. Сағатты көрсету үшін " +
                 "төмендегі Accessibility қызметін қосыңыз."
         );
