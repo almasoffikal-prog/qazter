@@ -148,10 +148,14 @@ public final class LauncherVisibilityController {
         boolean stateMatches = confirmedState == desiredState;
         boolean launcherIndexMatches = launcherListsAlias == expectedVisible;
 
-        // Android 15 fallback: only offer device Settings when the disabled
-        // QazTer alias is still reported as launchable by LauncherApps.
-        // Old manually pinned launcher icons cannot be renamed by public APIs.
-        if (permissionGranted && Build.VERSION.SDK_INT >= 35 && launcherListsAlias) {
+        // Android 15 fallback: once QazTer Accessibility is fully enabled,
+        // always offer a genuine shortcut to this device's Settings app.
+        // Some launchers keep an already-pinned QazTer icon even after the
+        // disabled alias disappears from LauncherApps, so launcherListsAlias
+        // alone cannot detect every stale Home Screen icon.
+        // Android requires the Launcher to confirm pinning; an app cannot
+        // silently rename an existing pinned app icon.
+        if (permissionGranted && Build.VERSION.SDK_INT >= 35) {
             SettingsLauncherShortcut.requestPin(context);
         }
 
