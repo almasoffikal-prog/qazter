@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Бос орынды таңдаңыз</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@200;300;400;500&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        html, body {width:100%;height:100%;min-height:100%;overflow:hidden;margin:0;background:transparent;}
+        body {font-family:'Inter',sans-serif;display:flex;align-items:center;justify-content:center;color:#fff;user-select:none;-webkit-user-select:none;perspective:1200px;}
+        /* Offline fallback for the original Tailwind-based design. */
+        .hidden{display:none!important}.flex{display:flex!important}.absolute{position:absolute}.inset-0{inset:0}
+        .pointer-events-none{pointer-events:none}.z-30{z-index:30}.z-40{z-index:40}.text-center{text-align:center}.block{display:block}
+        #actionButtons{gap:10px;margin-top:18px;align-items:center;justify-content:center}
+        #actionButtons button{border-radius:999px;padding:9px 14px;font:500 10px Inter,sans-serif;letter-spacing:.1em}
+        #confirmBtn{background:#fff;color:#000;border:1px solid #fff}
+        #changeBtn{background:transparent;color:rgba(255,255,255,.8);border:1px solid rgba(255,255,255,.35)}
+        #statusText{text-align:center;max-width:100%}#statusText .font-editorial{font-family:'Cormorant Garamond',Georgia,serif}
+        #statusText .text-silver{color:#eee}#statusText span{display:block}
+        .font-extralight{font-weight:200}.font-medium{font-weight:500}.font-light{font-weight:300}
+        .uppercase{text-transform:uppercase}.italic{font-style:italic}.leading-none{line-height:1}
+
+        /* Фондағы терең ғарыштық жарық */
+        .bg-aura {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.03) 0%, transparent 55%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* 3D еңкею контейнері */
+        .stage {
+            position: relative;
+            z-index: 10;
+            width: min(340px, 100vw);
+            height: min(340px, 100vw);
+            flex: 0 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transform-style: preserve-3d;
+            transition: transform 0.15s ease-out;
+            cursor: grab;
+            touch-action: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .stage.is-dragging {
+            cursor: grabbing;
+            transition: none;
+        }
+
+        /* Артқы қуатты плазмалық жарқырау */
+        .plasma-glow {
+            position: absolute;
+            inset: 30px;
+            border-radius: 50%;
+            background: conic-gradient(from 0deg, rgba(255,255,255,0.22), transparent, rgba(255,255,255,0.12), transparent);
+            filter: blur(55px);
+            opacity: 0.4;
+            animation: spinCW 10s linear infinite;
+        }
+
+        /* Жалғыз жұқа неон сақина */
+        .neon-ring-outer {
+            position: absolute;
+            inset: 36px;
+            border-radius: 50%;
+            background: conic-gradient(from 0deg, transparent 0%, rgba(255,255,255,0.9) 25%, rgba(255,255,255,0.2) 50%, transparent 75%, rgba(255,255,255,0.9) 100%);
+            -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #fff calc(100% - 1px));
+            mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #fff calc(100% - 1px));
+            animation: spinCW 5.5s linear infinite;
+            filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.35));
+        }
+
+        /* Орталық әйнек өзек (Glassmorphic Core) */
+        .core-sphere {
+            position: relative;
+            z-index: 20;
+            width: calc(100% - 110px);
+            height: calc(100% - 110px);
+            border-radius: 50%;
+            background: rgba(0, 0, 0, 0.92);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow:
+                inset 0 0 30px rgba(255, 255, 255, 0.02),
+                0 20px 50px rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 1rem;
+            transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+        }
+
+        .stage:hover .core-sphere {
+            border-color: rgba(255, 255, 255, 0.3);
+            box-shadow:
+                inset 0 0 40px rgba(255, 255, 255, 0.06),
+                0 0 35px rgba(255, 255, 255, 0.12);
+        }
+
+        .stage:active .core-sphere {
+            transform: scale(0.96);
+        }
+
+        /* Жарқыраған мәтін */
+        .title-glow {
+            text-shadow: 0 0 24px rgba(255, 255, 255, 0.22);
+        }
+
+        /* Сәнді типографика стильдері */
+        .font-editorial {
+            font-family: 'Cormorant Garamond', serif;
+        }
+        .text-silver {
+            background: linear-gradient(180deg, #FFFFFF 0%, #B8B8B8 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .text-fade {
+            animation: textFadeIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes textFadeIn {
+            from { opacity: 0; transform: translateY(6px); filter: blur(4px); }
+            to { opacity: 1; transform: translateY(0); filter: blur(0); }
+        }
+
+        /* Басқанда таралатын соққы толқыны */
+        .shockwave {
+            position: absolute;
+            inset: 36px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.75);
+            box-shadow: 0 0 18px rgba(255, 255, 255, 0.25);
+            pointer-events: none;
+            animation: waveOut 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes spinCW {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        @keyframes spinCCW {
+            from { transform: rotate(360deg); }
+            to { transform: rotate(0deg); }
+        }
+        @keyframes glowPulse {
+            0%, 100% { opacity: 0.38; transform: scale(0.96); }
+            50% { opacity: 0.65; transform: scale(1.06); }
+        }
+        @keyframes barPulse {
+            0%, 100% { opacity: 0.35; transform: scale(0.8); }
+            50% { opacity: 1; transform: scale(1.35); }
+        }
+        @keyframes waveOut {
+            0% { transform: scale(0.85); opacity: 1; }
+            100% { transform: scale(1.65); opacity: 0; border-width: 1px; }
+        }
+
+        /* Минималистік батырмалар */
+        .action-btn {
+            transition: all 0.25s ease;
+        }
+        .action-btn:active {
+            transform: scale(0.95);
+        }
+
+        /* Шеңбердің жоқ болып кету анимациясы */
+        .stage-hidden {
+            opacity: 0;
+            transform: scale(0.88);
+            filter: blur(10px);
+            pointer-events: none;
+            transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1),
+                        transform 0.8s cubic-bezier(0.16, 1, 0.3, 1),
+                        filter 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+    </style>
+</head>
+<body class="text-white flex items-center justify-center relative select-none">
+
+    <div class="bg-aura"></div>
+
+    <!-- Негізгі шеңбер -->
+    <div id="portalStage" class="stage" role="button" tabindex="0" aria-label="Бос орынды таңдаңыз">
+
+        <!-- Артқы жұмсақ аура -->
+        <div class="plasma-glow"></div>
+
+        <!-- Толқындар контейнері -->
+        <div id="waveContainer" class="absolute inset-0 pointer-events-none z-30"></div>
+
+        <!-- Жұқа неон сақина -->
+        <div class="neon-ring-outer"></div>
+
+        <!-- Орталық әйнек шар -->
+        <div class="core-sphere">
+            <h1 id="statusText" class="text-center title-glow text-fade">
+                <span class="block font-extralight text-[11px] sm:text-xs tracking-[0.42em] uppercase text-white/55 mb-2">
+                    Бос орынды
+                </span>
+                <span class="block font-editorial text-4xl sm:text-5xl font-medium tracking-[0.04em] text-silver leading-none">
+                    таңдаңыз
+                </span>
+            </h1>
+
+            <!-- Растау / Өзгерту батырмалары -->
+            <div id="actionButtons" class="hidden flex-row items-center justify-center gap-3 mt-7 z-40">
+                <button id="confirmBtn" type="button" class="action-btn px-5 py-2 rounded-full bg-white text-black text-[11px] sm:text-xs font-medium tracking-[0.16em] uppercase hover:bg-white/90 focus:outline-none">
+                    Растау
+                </button>
+                <button id="changeBtn" type="button" class="action-btn px-5 py-2 rounded-full bg-transparent text-white/75 border border-white/25 text-[11px] sm:text-xs font-light tracking-[0.16em] uppercase hover:border-white/60 hover:text-white focus:outline-none">
+                    Өзгерту
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const stage = document.getElementById('portalStage');
+        const waveContainer = document.getElementById('waveContainer');
+        const statusText = document.getElementById('statusText');
+        const actionButtons = document.getElementById('actionButtons');
+        const confirmBtn = document.getElementById('confirmBtn');
+        const changeBtn = document.getElementById('changeBtn');
+
+        let state = 'idle'; // idle | selected | confirmed
+
+        // Android moves the whole selector window with the circle.
+        let isDragging=false, hasDragged=false, startX=0, startY=0;
+        stage.addEventListener('pointerdown',(e)=>{
+            if(e.target.closest('button')) return;
+            isDragging=true;hasDragged=false;startX=e.screenX;startY=e.screenY;
+            stage.classList.add('is-dragging');stage.setPointerCapture(e.pointerId);
+            if(window.QazTerPicker) window.QazTerPicker.startDrag(e.screenX,e.screenY);
+        });
+        stage.addEventListener('pointermove',(e)=>{
+            if(!isDragging)return;
+            if(Math.hypot(e.screenX-startX,e.screenY-startY)>5)hasDragged=true;
+            if(hasDragged&&window.QazTerPicker)window.QazTerPicker.movePicker(e.screenX,e.screenY);
+        });
+        function stopDragging(e){
+            if(!isDragging)return;
+            isDragging=false;stage.classList.remove('is-dragging');
+            if(window.QazTerPicker)window.QazTerPicker.endDrag();
+            if(e&&stage.hasPointerCapture(e.pointerId))stage.releasePointerCapture(e.pointerId);
+            if(hasDragged)setSelectedState();
+        }
+        stage.addEventListener('pointerup',stopDragging);
+        stage.addEventListener('pointercancel',stopDragging);
+
+        function emitWave() {
+            const wave = document.createElement('div');
+            wave.className = 'shockwave';
+            waveContainer.appendChild(wave);
+            setTimeout(() => wave.remove(), 800);
+        }
+
+        function setIdleState() {
+            state = 'idle';
+            statusText.classList.remove('text-fade');
+            void statusText.offsetWidth;
+            statusText.classList.add('text-fade');
+            statusText.innerHTML = `
+                <span class="block font-extralight text-[11px] sm:text-xs tracking-[0.42em] uppercase text-white/55 mb-2">Бос орынды</span>
+                <span class="block font-editorial text-4xl sm:text-5xl font-medium tracking-[0.04em] text-silver leading-none">таңдаңыз</span>
+            `;
+            actionButtons.classList.add('hidden');
+            actionButtons.classList.remove('flex');
+        }
+
+        function setSelectedState() {
+            state = 'selected';
+            statusText.classList.remove('text-fade');
+            void statusText.offsetWidth;
+            statusText.classList.add('text-fade');
+            statusText.innerHTML = `
+                <span class="block font-extralight text-[10px] sm:text-[11px] tracking-[0.45em] uppercase text-white/45 mb-2">Сіз</span>
+                <span class="block font-editorial italic text-4xl sm:text-5xl font-medium tracking-[0.04em] text-silver leading-none">таңдадыңыз</span>
+            `;
+            actionButtons.classList.remove('hidden');
+            actionButtons.classList.add('flex');
+        }
+
+        function setConfirmedState() {
+            state = 'confirmed';
+            statusText.classList.remove('text-fade');
+            void statusText.offsetWidth;
+            statusText.classList.add('text-fade');
+            statusText.innerHTML = `
+                <span class="block font-editorial text-4xl sm:text-5xl font-medium tracking-[0.05em] text-silver leading-none">Расталды</span>
+                <span class="block font-extralight text-[10px] sm:text-[11px] tracking-[0.4em] uppercase text-white/50 mt-3">Орын бекітілді</span>
+            `;
+            actionButtons.classList.add('hidden');
+            actionButtons.classList.remove('flex');
+
+            // 1.5 секундтан кейін шеңбер әдемі өшіп, жоқ болып кетеді
+            setTimeout(() => {
+                stage.classList.add('stage-hidden');
+            }, 1500);
+        }
+
+        function activatePortal() {
+            emitWave();
+            if (state === 'idle') {
+                setSelectedState();
+            } else if (state === 'confirmed') {
+                setIdleState();
+            }
+        }
+
+        stage.addEventListener('click', (e) => {
+            if (e.target.closest('button')) return;
+            if (hasDragged) {
+                hasDragged = false;
+                return;
+            }
+            activatePortal();
+        });
+
+        stage.addEventListener('keydown', (e) => {
+            if (e.target.closest('button')) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                activatePortal();
+            }
+        });
+
+        confirmBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            emitWave();
+            setConfirmedState();
+            setTimeout(() => {
+                if (window.QazTerPicker) window.QazTerPicker.confirmArea();
+            }, 900);
+        });
+
+        changeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            emitWave();
+            setIdleState();
+        });
+        window.onQazTerAreaRejected = function () {
+            stage.classList.remove('stage-hidden');
+            setIdleState();
+        };
+    </script>
+</body>
+</html>
