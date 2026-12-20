@@ -136,9 +136,10 @@ public final class MainActivity extends Activity {
 
         TextView steps = new TextView(this);
         steps.setText(
-                "1. Белгішелердің үстін емес, бос орынды таңдаңыз.\n" +
-                "2. Аймақты сол орынға жылжытып жіберіңіз — ол автоматты сақталады.\n" +
-                "3. Кейін сол аймақта толық шеңберді сағат тілімен сызыңыз — Terminal ашылады."
+                "1. Алдымен Accessibility рұқсатын беріңіз.\n" +
+                "2. QazTer-ге қайтқанда таңдау аймағы автоматты ашылады.\n" +
+                "3. Жасыл аймақты белгішелер тимейтін бос жерге жылжытып жіберіңіз.\n" +
+                "4. Сақталған аймақта сағат тілімен шеңбер сызсаңыз, Terminal ашылады."
         );
         steps.setTextColor(Color.LTGRAY);
         steps.setTextSize(14);
@@ -189,10 +190,10 @@ public final class MainActivity extends Activity {
                 ? "QazTer қызметі қосылған. Home Screen аймағын таңдауға болады."
                 : "Алдымен Accessibility қызметін қосыңыз.");
         if (areaButton != null) {
-            areaButton.setEnabled(enabled);
+            areaButton.setEnabled(true);
             areaButton.setText(enabled
                     ? "Home Screen аймағын таңдау"
-                    : "Алдымен Accessibility қызметін қосыңыз");
+                    : "Рұқсат беру және аймақты таңдау");
         }
     }
 
@@ -250,6 +251,10 @@ public final class MainActivity extends Activity {
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         } catch (Exception exception) {
+            getSharedPreferences(HomeCircleAccessibilityService.PREFS_NAME, MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_AUTO_PICK_AFTER_ACCESSIBILITY, false)
+                    .apply();
             Toast.makeText(this, "Accessibility баптауларын ашу мүмкін болмады.",
                     Toast.LENGTH_LONG).show();
         }
