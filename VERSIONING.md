@@ -65,16 +65,20 @@
 
 ## Тұрақты APK қолтаңбасы — міндетті талап
 
-Repository → Settings → Secrets and variables → Actions ішінде:
-- `QAZTER_KEYSTORE_BASE64` — base64 түріндегі жеке keystore.
-- `QAZTER_KEYSTORE_PASSWORD` — keystore құпиясөзі.
-- Keystore alias: `qazter`.
+Қазіргі ортақ ONAY/QazTer JKS файлы үшін мына GitHub Actions secrets орнатылуы керек:
 
-Release workflow бұл екі secret болмаса тоқтайды және уақытша кілтпен жалған «дайын релиз» жарияламайды. Keystore-ды ашық репозиторийге салуға болмайды. Бір тұрақты кілт келесі барлық APK жаңартуларында қолданылуы тиіс.
+- `QAZTER_KEYSTORE_BASE64` — `ONAY.jks` файлының Base64 мәтіні.
+- `QAZTER_KEYSTORE_PASSWORD` — JKS қоймасының құпиясөзі.
+- `QAZTER_KEY_PASSWORD` — `onay-release` жеке кілтінің құпиясөзі. Егер қойма паролімен бірдей болса, сол мәнді енгізуге болады.
+- `QAZTER_KEY_ALIAS` — `onay-release`.
+- `QAZTER_KEYSTORE_TYPE` — `JKS`.
+
+Осы кілттің сертификат SHA-256 ізі: `69:C5:2E:A1:A5:C1:AF:47:08:3B:57:5B:CD:58:A4:7A:C0:D8:D0:D6:E5:13:34:74:D9:00:6A:45:6B:72:94:A4`.
+
+Keystore файлын ашық репозиторийге немесе чатқа салуға болмайды. Бір тұрақты кілт QazTer-дің келесі барлық APK жаңартуларында қолданылуы тиіс. ONAY және QazTer бір қолтаңба кілтін қолданады деген шешім әдейі қабылданды; бұл кілттің құпиялылығын екі жоба үшін де сақтауды талап етеді.
 
 ## Workflow міндеттері
 
 - `.github/workflows/validate-release.yml` — main, feature, fix және release тармақтарындағы нұсқалар мен құжаттаманы тексереді.
-- `.github/workflows/android.yml` — main және feature тармақтарында тек debug тексеріс APK-ын жасайды.
+- `.github/workflows/android.yml` — main және feature тармақтарында debug APK-ын жасайды; тұрақты signing secrets орнатылса, дәл сол JKS-ті қолданады.
 - `.github/workflows/release.yml` — release тармағындағы нұсқа өзгергенде қолтаңбаланған APK мен GitHub Release жариялайды.
-
