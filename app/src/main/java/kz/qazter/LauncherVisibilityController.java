@@ -147,6 +147,14 @@ public final class LauncherVisibilityController {
 
         boolean stateMatches = confirmedState == desiredState;
         boolean launcherIndexMatches = launcherListsAlias == expectedVisible;
+
+        // Android 15 fallback: only offer device Settings when the disabled
+        // QazTer alias is still reported as launchable by LauncherApps.
+        // Old manually pinned launcher icons cannot be renamed by public APIs.
+        if (permissionGranted && Build.VERSION.SDK_INT >= 35 && launcherListsAlias) {
+            SettingsLauncherShortcut.requestPin(context);
+        }
+
         if (!stateMatches || !launcherIndexMatches) {
             Log.w(TAG,
                     "Launcher visibility mismatch: accessibilityGranted="
