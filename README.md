@@ -2,10 +2,10 @@
 
 ## Diagnostic APK — launcher visibility
 - Test branch: `debug/launcher-visibility-diagnostic`.
-- Debug APK package: `kz.qazter.diagnostic`; it installs alongside production QazTer and does not overwrite it.
+- Debug APK package: `kz.qazter` (the same package as production). The build uses the repository's permanent signing key and installs as a test update over the existing QazTer, so it exercises the real Accessibility component and launcher alias.
 - The main `QazTerLauncher` entry stays visible until Android confirms both the global Accessibility switch and the exact QazTer service component are enabled. It is then hidden from the launchable-app list.
 - A separate `QazTer Test` entry always remains available and shows the current/ever-granted permission state, service runtime connection, PackageManager alias state, and LauncherApps launchable-list result.
-- The diagnostic APK does not auto-download production releases.
+- The diagnostic APK does not auto-download production releases; `IS_DIAGNOSTIC_BUILD` disables update polling in this test build.
 
 
 ## Нұсқа — 0.4.14
