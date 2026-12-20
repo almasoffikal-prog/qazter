@@ -68,20 +68,26 @@ jobs:
         env:
           QAZTER_KEYSTORE_BASE64: ${{ secrets.QAZTER_KEYSTORE_BASE64 }}
           QAZTER_KEYSTORE_PASSWORD: ${{ secrets.QAZTER_KEYSTORE_PASSWORD }}
+          QAZTER_KEY_PASSWORD: ${{ secrets.QAZTER_KEY_PASSWORD }}
+          QAZTER_KEY_ALIAS: ${{ secrets.QAZTER_KEY_ALIAS }}
+          QAZTER_KEYSTORE_TYPE: ${{ secrets.QAZTER_KEYSTORE_TYPE }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${QAZTER_KEYSTORE_BASE64:-}" || -z "${QAZTER_KEYSTORE_PASSWORD:-}" ]]; then
-            echo "::error::Release blocked: permanent signing secrets are missing."
-            echo "Configure QAZTER_KEYSTORE_BASE64 and QAZTER_KEYSTORE_PASSWORD in repository Actions secrets."
+          if [[ -z "${QAZTER_KEYSTORE_BASE64:-}" || -z "${QAZTER_KEYSTORE_PASSWORD:-}" || -z "${QAZTER_KEY_PASSWORD:-}" || -z "${QAZTER_KEY_ALIAS:-}" ]]; then
+            echo "::error::Release blocked: one or more signing secrets are missing."
+            echo "Configure QAZTER_KEYSTORE_BASE64, QAZTER_KEYSTORE_PASSWORD, QAZTER_KEY_PASSWORD and QAZTER_KEY_ALIAS in repository Actions secrets."
             exit 1
           fi
           KEYSTORE_PATH="$RUNNER_TEMP/qazter-release.keystore"
+          STORE_TYPE="${QAZTER_KEYSTORE_TYPE:-JKS}"
           printf '%s' "$QAZTER_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias qazter >/dev/null
+          keytool -list -storetype "$STORE_TYPE" -keystore "$KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias "$QAZTER_KEY_ALIAS" >/dev/null
           echo "QAZTER_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "QAZTER_KEYSTORE_PASSWORD=$QAZTER_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "QAZTER_KEY_ALIAS=qazter" >> "$GITHUB_ENV"
+          echo "QAZTER_KEY_PASSWORD=$QAZTER_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "QAZTER_KEY_ALIAS=$QAZTER_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "QAZTER_KEYSTORE_TYPE=$STORE_TYPE" >> "$GITHUB_ENV"
           echo "QAZTER_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
 
       - name: Build signed release APK
@@ -105,7 +111,7 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$APKSIGNER" verify --verbose "$APK"
           SIGNED_CERT="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print toupper($2); exit}')"
-          EXPECTED_CERT="$(keytool -exportcert -keystore "$QAZTER_KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias qazter | openssl dgst -sha256 | awk '{print toupper($NF)}')"
+          EXPECTED_CERT="$(keytool -exportcert -storetype "$QAZTER_KEYSTORE_TYPE" -keystore "$QAZTER_KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias "$QAZTER_KEY_ALIAS" | openssl dgst -sha256 | awk '{print toupper($NF)}')"
           if [[ -z "$SIGNED_CERT" || "$SIGNED_CERT" != "$EXPECTED_CERT" ]]; then
             echo "::error::APK signing certificate does not match the configured permanent keystore."
             exit 1
