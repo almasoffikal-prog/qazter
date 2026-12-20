@@ -1,32 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F5FFF8"
-        android:strokeWidth="4.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M35,38 L30,33 M54,35 L54,28 M73,38 L78,33 M35,54 L28,54 M73,54 L80,54 M38,70 L33,75 M70,70 L75,75 M54,73 L54,80" />
-    <path
-        android:fillColor="#07110B"
-        android:strokeColor="#F5FFF8"
-        android:strokeWidth="4.3"
-        android:strokeLineJoin="round"
-        android:pathData="M39,34 L69,34 Q74,34 74,39 L74,69 Q74,74 69,74 L39,74 Q34,74 34,69 L34,39 Q34,34 39,34 Z" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F5FFF8"
-        android:strokeWidth="4"
-        android:strokeLineJoin="round"
-        android:pathData="M45,43 L63,43 Q67,43 67,47 L67,61 Q67,65 63,65 L45,65 Q41,65 41,61 L41,47 Q41,43 45,43 Z" />
-    <path
-        android:fillColor="#F5FFF8"
-        android:pathData="M30,25 A5,5 0,1 0,30 35 A5,5 0,1 0,30 25 Z M54,23 A5,5 0,1 0,54 33 A5,5 0,1 0,54 23 Z M78,25 A5,5 0,1 0,78 35 A5,5 0,1 0,78 25 Z M23,49 A5,5 0,1 0,23 59 A5,5 0,1 0,23 49 Z M85,49 A5,5 0,1 0,85 59 A5,5 0,1 0,85 49 Z M30,73 A5,5 0,1 0,30 83 A5,5 0,1 0,30 73 Z M78,73 A5,5 0,1 0,78 83 A5,5 0,1 0,78 73 Z M54,75 A5,5 0,1 0,54 85 A5,5 0,1 0,54 75 Z" />
-    <path
-        android:fillColor="#050907"
-        android:pathData="M30,28 A2,2 0,1 0,30 32 A2,2 0,1 0,30 28 Z M54,26 A2,2 0,1 0,54 30 A2,2 0,1 0,54 26 Z M78,28 A2,2 0,1 0,78 32 A2,2 0,1 0,78 28 Z M23,52 A2,2 0,1 0,23 56 A2,2 0,1 0,23 52 Z M85,52 A2,2 0,1 0,85 56 A2,2 0,1 0,85 52 Z M30,76 A2,2 0,1 0,30 80 A2,2 0,1 0,30 76 Z M78,76 A2,2 0,1 0,78 80 A2,2 0,1 0,78 76 Z M54,78 A2,2 0,1 0,54 82 A2,2 0,1 0,54 78 Z" />
-</vector>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/qazter_logo"
+    android:gravity="center" />
