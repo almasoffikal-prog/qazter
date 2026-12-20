@@ -84,6 +84,10 @@ public final class MainActivity extends Activity {
         if (webView == null) return;
         android.content.SharedPreferences prefs = QazTerDownloadService.preferences(this);
         String state = prefs.getString("status", "");
+        if (!("installed".equals(state) || "install_failed".equals(state)
+                || "install_cancelled".equals(state) || "awaiting_user".equals(state)
+                || "uninstalled".equals(state) || "uninstall_cancelled".equals(state)
+                || "permission_cancelled".equals(state))) return;
         String message = prefs.getString("message", "");
         String packageName = "kz.onay";
         String event = state;
@@ -301,6 +305,7 @@ public final class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 showTerminalOnly();
+                dispatchInstallStateToTerminal();
             }
 
             @Override
@@ -618,14 +623,6 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        if (requestCode == REQUEST_INSTALL_PACKAGE) {
-            String packageName = pendingInstallPackage;
-            boolean installed = packageName != null && isPackageInstalled(packageName);
-            nativeDownloadState = installed ? "installed" : "install_cancelled";
-            notifyInstallEvent(installed ? "installed" : "install_cancelled", packageName);
-            pendingInstallPackage = null;
-            pendingInstallUri = null;
-        }
     }
 
     private final class NativeBridge {
