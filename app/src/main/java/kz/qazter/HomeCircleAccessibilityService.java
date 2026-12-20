@@ -98,6 +98,15 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (event == null) return;
 
         int type = event.getEventType();
+        // Moving/removing our own accessibility overlay changes the window list.
+        // Do not mistake those events for leaving the Home Screen.
+        CharSequence eventPackage = event.getPackageName();
+        if ((type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
+                && eventPackage != null && getPackageName().contentEquals(eventPackage)) {
+            return;
+        }
+
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             String resolved = resolveDefaultHomePackage();
@@ -211,9 +220,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (savingArea) return false;
         savingArea = true;
 
-        if (!homeForeground || !isDefaultHomeInForeground() || windowParams == null) {
+        // The picker is only displayed after the service has positively detected
+        // Home. Rechecking the focused window while our own overlay is on top can
+        // incorrectly report a non-Home window and restart the picker.
+        if (!homeForeground || windowParams == null) {
             savingArea = false;
-            Toast.makeText(this, "Home Screen ашық кезде ғана растаңыз.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Home Screen ашық кезде ғана растаңыз.",
+                    Toast.LENGTH_LONG).show();
             if (overlayView instanceof WebView) {
                 ((WebView) overlayView).evaluateJavascript(
                         "window.onQazTerAreaRejected && window.onQazTerAreaRejected()", null);
@@ -221,18 +234,15 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             return false;
         }
 
-        // Keep the page fingerprint captured before the picker overlay was shown.
-        // Accessibility overlays can alter the active-window tree while moving;
-        // re-hashing it at confirmation time caused valid picks to be rejected.
+        // Use the Home page fingerprint captured before showing the picker.
+        // The overlay itself must not change the page identity at confirmation.
         String signatureToSave = pickerPageSignature;
-        String currentSignature = getCurrentHomePageSignature();
         if (signatureToSave == null || signatureToSave.isEmpty()) {
-            signatureToSave = currentSignature;
+            signatureToSave = getCurrentHomePageSignature();
         }
         if (signatureToSave == null || signatureToSave.isEmpty()) {
             savingArea = false;
-            Toast.makeText(this,
-                    "Home Screen беті анықталмады. Негізгі экранда қайта таңдаңыз.",
+            Toast.makeText(this, "Home Screen беті анықталмады. Қайта ашып көріңіз.",
                     Toast.LENGTH_LONG).show();
             if (overlayView instanceof WebView) {
                 ((WebView) overlayView).evaluateJavascript(
