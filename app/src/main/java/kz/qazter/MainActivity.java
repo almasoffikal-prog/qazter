@@ -119,9 +119,9 @@ public final class MainActivity extends Activity {
 
         TextView note = new TextView(this);
         note.setText(
-                "QazTer сағаты тек әдепкі Home Screen алдыңғы орында болғанда көрінеді. " +
-                "Ойындар мен басқа қолданбаларда сағат жасырылады және олардың " +
-                "сенсорлық әрекеттері ұсталмайды."
+                "QazTer сағаты тек Home Screen бірінші бетінде көрінеді. " +
+                "Басқа Home бетіне, ойынға немесе басқа қолданбаға ауысқанда " +
+                "сағат жасырылады."
         );
         note.setTextColor(Color.LTGRAY);
         note.setTextSize(13);
