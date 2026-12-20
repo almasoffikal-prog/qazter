@@ -56,9 +56,9 @@ public final class LauncherVisibilityDiagnosticActivity extends Activity {
         root.addView(title, matchWrap());
 
         TextView note = new TextView(this);
-        note.setText("Бұл бөлек тесттік APK. Негізгі QazTer орнатылымын алмастырмайды. "
-                + "Негізгі QazTer белгішесі рұқсат толық берілгенде жасырылады; "
-                + "осы QazTer Test белгішесі диагностика үшін көрініп тұрады.");
+        note.setText("Бұл QazTer-дің бөлек тесттік жинағы, бірақ package атауы kz.qazter болып қалады. "
+                + "Ол қолданыстағы QazTer-ді жаңартып, дәл сол Android Service пен Launcher белгішесін тексереді. "
+                + "QazTer белгішесі рұқсат берілгенде жасырылады; QazTer Test белгішесі есеп көру үшін қалады.");
         note.setTextColor(Color.LTGRAY);
         note.setTextSize(14);
         note.setPadding(0, dp(8), 0, dp(14));
