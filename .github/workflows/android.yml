@@ -2,9 +2,12 @@ name: Build QazTer Android APK
 
 on:
   push:
-    branches: [main, feature/home-screen-gesture-area]
+    branches: [main, feature/home-screen-gesture-area, 'release/**']
     paths:
       - "app/**"
+      - "version.properties"
+      - "VERSIONING.md"
+      - "CHANGELOG.md"
       - "qazterm.html"
       - "логатип qazter.jpg"
       - "build.gradle.kts"
