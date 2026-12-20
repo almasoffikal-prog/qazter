@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="112dp"
+    android:layout_height="112dp"
+    android:background="@android:color/transparent"
+    android:importantForAccessibility="yes">
+
+    <ImageView
+        android:id="@+id/qazter_clock_widget_anchor"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="QAZTER_CLOCK_WIDGET_ANCHOR"
+        android:importantForAccessibility="yes"
+        android:scaleType="fitCenter"
+        android:src="@drawable/qazter_clock_widget_face" />
+</FrameLayout>
