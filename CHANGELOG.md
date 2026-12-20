@@ -1,5 +1,14 @@
 # Өзгерістер тарихы
 
+## 0.4.17 — 2026-12-21
+
+- Android Launcher-де бөлек widget/pinned shortcut қолданылмайды: бір ғана `MAIN/LAUNCHER` entry екі alias арасында ауыстырылады.
+- Accessibility рұқсаты толық қосылмаған кезде `QazTerLauncher` QazTer белгішесімен көрінеді; толық қосылғанда ол өшіп, `SettingsLauncher` жүйелік Settings редиректін көрсетеді.
+- `SettingsLauncher` басылғанда `Settings.ACTION_SETTINGS` ашылады. Alias атауы телефон тілінің ресурсына сай `Settings` / `Настройки` / `Параметрлер`, белгішесі Settings стиліндегі ресурс.
+- Қызметтің `MainActivity`-ді тікелей ашуы және терминалдың `qazterm.html` интерфейсі өзгермейді.
+- Ескерту: Android Launcher-дің бұрын бекітіп қойған Home Screen shortcut-ы компонент ауысқаннан кейін кэште қалуы мүмкін; оны OEM Launcher behavior анықтайды. Manifest alias белгішесі OEM Settings package ішінен runtime-де динамикалық көшірілмейді.
+
+
 ## 0.4.16 — 2026-12-21
 
 - Android 15 Settings төте жолының белгішесі енді `Settings.ACTION_SETTINGS` шешілген жүйелік пакеттегі нақты `MAIN/LAUNCHER` әрекетінен алынады; бұл ішкі Settings экранының activity icon-ына сүйенуді жояды.
