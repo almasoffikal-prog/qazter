@@ -11,7 +11,7 @@ on:
       release_branch:
         description: "Release branch to build (the workflow itself is loaded from main)"
         required: true
-        default: "release/0.4.8"
+        default: "release/0.4.18"
         type: string
 
 permissions:
