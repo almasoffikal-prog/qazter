@@ -30,7 +30,7 @@ android {
 
     defaultConfig {
         applicationId = "kz.qazter"
-        minSdk = 23
+        minSdk = 22
         targetSdk = 34
         versionCode = qazterVersion.getProperty("versionCode").toInt()
         versionName = qazterVersion.getProperty("versionName")
