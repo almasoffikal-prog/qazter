@@ -591,6 +591,7 @@ public final class MainActivity extends Activity {
             long id = QazTerDownloadService.preferences(this).getLong("id", -1L);
             QazTerDownloadService.saveState(this, id, state, 0, 0, "",
                     removed ? "" : "Өшіру расталмады.");
+            notifyInstallEvent(state, packageName);
             if (removed && pendingInstallUri != null && pendingInstallPackage != null) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                         && !getPackageManager().canRequestPackageInstalls()) {
