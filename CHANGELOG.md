@@ -1,5 +1,12 @@
 # Өзгерістер тарихы
 
+## 0.4.8 — 2026-12-21
+
+- Accessibility Service onUnbind кезінде Launcher белгішесін соқыр түрде қайта қосатын қате жойылды.
+- Белгіше тек QazTer Accessibility рұқсатының secure setting күйіне қарай көрсетіледі/жасырылады.
+- Service bind, Home Screen оқиғалары, onInterrupt, конфигурация ауысуы, onUnbind және onDestroy кезінде бірнеше қайталама тексеріс қосылды.
+- MainActivity іске қосылғанда және қайта жалғасқанда launcher alias күйін қайта бекітеді.
+
 ## 0.4.7 — 2026-12-21
 
 - QazTer-дің жеке GitHub Releases жаңартқышы қосылды; ONAY APK орнату логикасынан бөлек.

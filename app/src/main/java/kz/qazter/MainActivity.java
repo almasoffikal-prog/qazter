@@ -75,13 +75,13 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(Color.BLACK);
 
+        // Apply the launcher alias state before either showing setup or opening Home.
+        syncLauncherIconVisibility();
         if (shouldOpenTerminal(getIntent())) {
             showTerminal();
         } else if (isGestureServiceEnabled()) {
-            syncLauncherIconVisibility();
             openHomeForEnabledService();
         } else {
-            syncLauncherIconVisibility();
             showSetupScreen();
         }
     }
@@ -100,8 +100,8 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumePendingApkInstallPermission();
         resumePendingOnayUninstallDecision();
+        syncLauncherIconVisibility();
         if (!terminalVisible) {
-            syncLauncherIconVisibility();
             if (isGestureServiceEnabled() && !shouldOpenTerminal(getIntent())) {
                 openHomeForEnabledService();
                 return;
@@ -272,17 +272,28 @@ public final class MainActivity extends Activity {
         ComponentName launcherAlias =
                 new ComponentName(this, "kz.qazter.QazTerLauncher");
         try {
+            android.content.pm.PackageManager manager = getPackageManager();
             int desiredState = visible
                     ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                     : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-            int currentState = getPackageManager().getComponentEnabledSetting(launcherAlias);
+            int currentState = manager.getComponentEnabledSetting(launcherAlias);
+
+            // Explicitly persist ENABLED/DISABLED instead of relying on DEFAULT.
+            // This makes the desired launcher entry state survive app restarts.
             if (currentState != desiredState) {
-                getPackageManager().setComponentEnabledSetting(
+                manager.setComponentEnabledSetting(
+                        launcherAlias, desiredState,
+                        android.content.pm.PackageManager.DONT_KILL_APP);
+            }
+
+            int confirmedState = manager.getComponentEnabledSetting(launcherAlias);
+            if (confirmedState != desiredState) {
+                manager.setComponentEnabledSetting(
                         launcherAlias, desiredState,
                         android.content.pm.PackageManager.DONT_KILL_APP);
             }
         } catch (RuntimeException ignored) {
-            // The service retries the state change when it connects.
+            // The Accessibility service retries on bind, Home events and unbind.
         }
     }
 

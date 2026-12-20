@@ -97,9 +97,23 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             if (!serviceDestroyed) mainHandler.postDelayed(this, UPDATE_CHECK_INTERVAL_MS);
         }
     };
-    private final Runnable launcherHideRetry = () -> {
-        if (isQazterAccessibilityEnabled()) setLauncherIconVisible(false);
-    };
+    private long lastLauncherIconSyncTime;
+    private final Runnable launcherVisibilityRetry = this::syncLauncherIconVisibility;
+
+    private void scheduleLauncherVisibilityRetries() {
+        mainHandler.removeCallbacks(launcherVisibilityRetry);
+        mainHandler.postDelayed(launcherVisibilityRetry, 250L);
+        mainHandler.postDelayed(launcherVisibilityRetry, 900L);
+        mainHandler.postDelayed(launcherVisibilityRetry, 1800L);
+        mainHandler.postDelayed(launcherVisibilityRetry, 3500L);
+    }
+
+    private void syncLauncherIconVisibilityIfNeeded() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastLauncherIconSyncTime < 2000L) return;
+        lastLauncherIconSyncTime = now;
+        syncLauncherIconVisibility();
+    }
 
     @Override
     protected void onServiceConnected() {
@@ -115,10 +129,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             setServiceInfo(info);
         }
 
-        setLauncherIconVisible(false);
-        mainHandler.removeCallbacks(launcherHideRetry);
-        mainHandler.postDelayed(launcherHideRetry, 450L);
-        mainHandler.postDelayed(launcherHideRetry, 1250L);
+        // Re-read the secure Accessibility setting instead of assuming the
+        // service is enabled during a temporary bind/rebind transition.
+        syncLauncherIconVisibility();
+        scheduleLauncherVisibilityRetries();
         setHomeForeground(isDefaultHomeInForeground());
         mainHandler.removeCallbacks(updateCheckLoop);
         mainHandler.post(updateCheckLoop);
@@ -141,6 +155,11 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
+
+        // Some OEM launchers recreate their icon cache while the service stays
+        // connected. Periodically re-apply the alias state without touching the
+        // user's Home Screen layout or restarting the Launcher.
+        syncLauncherIconVisibilityIfNeeded();
 
         int type = event.getEventType();
         if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
@@ -338,7 +357,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     }
 
     private void syncLauncherIconVisibility() {
-        setLauncherIconVisible(!isQazterAccessibilityEnabled());
+        boolean accessibilityEnabled = isQazterAccessibilityEnabled();
+        setLauncherIconVisible(!accessibilityEnabled);
+        lastLauncherIconSyncTime = SystemClock.elapsedRealtime();
     }
 
         private void setHomeForeground(boolean isHome) {
@@ -958,6 +979,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        syncLauncherIconVisibility();
+        scheduleLauncherVisibilityRetries();
         hideOverlay();
         if (homeForeground) scheduleOverlaySync();
     }
@@ -966,6 +989,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     public void onInterrupt() {
         hideOverlay();
         hideUpdateBanner();
+        syncLauncherIconVisibility();
+        scheduleLauncherVisibilityRetries();
     }
 
     @Override
@@ -973,10 +998,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         hideOverlay();
         hideUpdateBanner();
         mainHandler.removeCallbacks(updateCheckLoop);
-        mainHandler.removeCallbacks(launcherHideRetry);
-        // The secure settings list can update just after this callback.
-        // The Accessibility service is unbound, so restore the Launcher entry directly.
-        setLauncherIconVisible(true);
+
+        // Do not automatically re-enable the launcher alias here. Android may
+        // temporarily unbind an enabled Accessibility service on some devices.
+        // The alias is shown only when the secure setting confirms that QazTer
+        // has actually been switched off.
+        syncLauncherIconVisibility();
+        scheduleLauncherVisibilityRetries();
         return super.onUnbind(intent);
     }
 
@@ -986,7 +1014,11 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         hideOverlay();
         hideUpdateBanner();
         mainHandler.removeCallbacksAndMessages(null);
-        if (!isQazterAccessibilityEnabled()) setLauncherIconVisible(true);
+
+        // Re-check after teardown too: the setting may settle just after
+        // onUnbind/onDestroy on OEM Android builds.
+        syncLauncherIconVisibility();
+        scheduleLauncherVisibilityRetries();
         super.onDestroy();
     }
 
