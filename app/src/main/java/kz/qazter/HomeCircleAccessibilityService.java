@@ -176,10 +176,11 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             if (clockwiseCircle) {
                 points.clear();
                 launchTerminal();
-            } else if (isTapGesture(points)) {
-                points.clear();
-                performNormalClick();
             } else {
+                // Every non-circle interaction (tap, swipe, scroll start) is
+                // replayed at the original coordinates. Do not use performClick:
+                // it targets accessibility focus, which may be unset on Samsung
+                // Home, and can leave the icon feeling unresponsive.
                 replayCapturedGesture();
                 points.clear();
             }
@@ -275,31 +276,6 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 && maxRadius / Math.max(averageRadius, 1f) < 2.7f
                 && closureDistance < averageRadius * 1.4f
                 && pathLength > 100f * density;
-    }
-
-    private boolean isTapGesture(List<PointF> samples) {
-        if (samples.isEmpty()) return false;
-        float pathLength = 0f;
-        for (int i = 1; i < samples.size(); i++) {
-            PointF a = samples.get(i - 1);
-            PointF b = samples.get(i);
-            pathLength += (float) Math.hypot(b.x - a.x, b.y - a.y);
-        }
-        return pathLength < 18f * density;
-    }
-
-    private void performNormalClick() {
-        if (touchController == null) return;
-        try {
-            long duration = SystemClock.uptimeMillis() - gestureStartTime;
-            if (duration >= android.view.ViewConfiguration.getLongPressTimeout()) {
-                touchController.performLongClickAndStartDrag();
-            } else {
-                touchController.performClick();
-            }
-        } catch (IllegalStateException ignored) {
-            // Never request touch exploration as a fallback.
-        }
     }
 
     private void replayCapturedGesture() {
