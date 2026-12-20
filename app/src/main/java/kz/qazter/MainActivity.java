@@ -317,58 +317,11 @@ public final class MainActivity extends Activity {
     }
 
     private void syncLauncherIconVisibility() {
-        boolean visible = !isGestureServiceEnabled();
-        ComponentName launcherAlias =
-                new ComponentName(this, "kz.qazter.QazTerLauncher");
-        try {
-            android.content.pm.PackageManager manager = getPackageManager();
-            int desiredState = visible
-                    ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                    : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-            int currentState = manager.getComponentEnabledSetting(launcherAlias);
-
-            // Explicitly persist ENABLED/DISABLED instead of relying on DEFAULT.
-            // This makes the desired launcher entry state survive app restarts.
-            if (currentState != desiredState) {
-                manager.setComponentEnabledSetting(
-                        launcherAlias, desiredState,
-                        android.content.pm.PackageManager.DONT_KILL_APP);
-            }
-
-            int confirmedState = manager.getComponentEnabledSetting(launcherAlias);
-            if (confirmedState != desiredState) {
-                manager.setComponentEnabledSetting(
-                        launcherAlias, desiredState,
-                        android.content.pm.PackageManager.DONT_KILL_APP);
-            }
-        } catch (RuntimeException ignored) {
-            // The Accessibility service retries on bind, Home events and unbind.
-        }
+        LauncherVisibilityController.syncAsync(this);
     }
 
     private boolean isGestureServiceEnabled() {
-        if (Settings.Secure.getInt(
-                getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) {
-            return false;
-        }
-
-        String enabledServices = Settings.Secure.getString(
-                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (TextUtils.isEmpty(enabledServices)) return false;
-
-        String expectedClass = HomeCircleAccessibilityService.class.getName();
-        TextUtils.SimpleStringSplitter splitter = new TextUtils.SimpleStringSplitter(':');
-        splitter.setString(enabledServices);
-        while (splitter.hasNext()) {
-            ComponentName component =
-                    ComponentName.unflattenFromString(splitter.next().trim());
-            if (component != null
-                    && getPackageName().equalsIgnoreCase(component.getPackageName())
-                    && expectedClass.equalsIgnoreCase(component.getClassName())) {
-                return true;
-            }
-        }
-        return false;
+        return LauncherVisibilityController.isAccessibilityPermissionGranted(this);
     }
 
     private void openAccessibilitySettings() {
