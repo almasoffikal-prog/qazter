@@ -229,11 +229,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (signatureToSave == null || signatureToSave.isEmpty()) {
             signatureToSave = currentSignature;
         }
-        if (signatureToSave == null || signatureToSave.isEmpty()
-                || (currentSignature != null && !signatureToSave.equals(currentSignature))) {
+        if (signatureToSave == null || signatureToSave.isEmpty()) {
             savingArea = false;
             Toast.makeText(this,
-                    "Бірінші Home Screen бетіне оралып, сол жерде растаңыз.",
+                    "Home Screen беті анықталмады. Негізгі экранда қайта таңдаңыз.",
                     Toast.LENGTH_LONG).show();
             if (overlayView instanceof WebView) {
                 ((WebView) overlayView).evaluateJavascript(
@@ -432,13 +431,20 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (node == null || depth > 22 || count[0] >= MAX_SIGNATURE_NODES
                 || !node.isVisibleToUser()) return;
 
-        CharSequence label = node.getContentDescription();
-        if (label == null || label.length() == 0) label = node.getText();
-        boolean actionable = node.isClickable() || node.isLongClickable();
-        if (actionable || (label != null && label.length() > 0)) {
+        if (node.isClickable() || node.isLongClickable()) {
+            CharSequence label = node.getContentDescription();
+            if (label == null || label.length() == 0) label = node.getText();
             CharSequence className = node.getClassName();
             out.append(className == null ? "" : className)
-                    .append('|').append(label == null ? "" : label).append(';');
+                    .append('|').append(label == null ? "" : label);
+            if (label == null || label.length() == 0) {
+                Rect bounds = new Rect();
+                node.getBoundsInScreen(bounds);
+                int unit = Math.max(1, dp(24));
+                out.append('|').append(bounds.centerX() / unit)
+                        .append(',').append(bounds.centerY() / unit);
+            }
+            out.append(';');
             count[0]++;
         }
 
