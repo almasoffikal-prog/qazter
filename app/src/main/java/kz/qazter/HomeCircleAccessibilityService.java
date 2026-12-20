@@ -50,6 +50,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private static final long MIN_GESTURE_MS = 250L;
     private static final long MAX_GESTURE_MS = 9000L;
     private static final int ZONE_SIZE_DP = 184;
+    private static final int PICKER_SIZE_DP = 340;
+    private static final int PICKER_LARGE_SIZE_DP = 460;
     private static final float MIN_CIRCLE_RADIUS_DP = 14f;
     private static final float MAX_CIRCLE_RADIUS_DP = 82f;
     private static final int MAX_SIGNATURE_NODES = 450;
@@ -161,7 +163,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         hideOverlay();
         pickerPageSignature = pageSignature;
 
-        int size = dp(ZONE_SIZE_DP);
+        int pickerSizeDp = getResources().getConfiguration().screenWidthDp >= 640
+                ? PICKER_LARGE_SIZE_DP : PICKER_SIZE_DP;
+        int size = dp(pickerSizeDp);
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         int x = Math.max(0, (metrics.widthPixels - size) / 2);
         int y = Math.max(0, Math.min(metrics.heightPixels - size,
@@ -505,6 +509,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private final class PickerOverlayView extends View {
         private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint plasmaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ringEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint corePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -512,8 +517,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint subtitlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Matrix ringMatrix = new android.graphics.Matrix();
+        private final android.graphics.Matrix plasmaMatrix = new android.graphics.Matrix();
 
         private android.graphics.SweepGradient ringShader;
+        private android.graphics.SweepGradient plasmaShader;
         private android.graphics.RadialGradient haloShader;
         private android.graphics.RadialGradient coreShader;
         private android.graphics.LinearGradient textShader;
@@ -534,6 +541,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             setContentDescription("QazTer бос орынды таңдау аймағы");
             setClickable(true);
             setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+
+            plasmaPaint.setStyle(Paint.Style.FILL);
+            plasmaPaint.setMaskFilter(new android.graphics.BlurMaskFilter(
+                    55f * density, android.graphics.BlurMaskFilter.Blur.NORMAL));
 
             ringPaint.setStyle(Paint.Style.STROKE);
             ringPaint.setStrokeWidth(2.1f * density);
@@ -556,14 +567,14 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             titlePaint.setTextAlign(Paint.Align.CENTER);
             titlePaint.setTypeface(android.graphics.Typeface.create(
                     "sans-serif-light", android.graphics.Typeface.NORMAL));
-            titlePaint.setTextSize(8.5f * density);
+            titlePaint.setTextSize(11f * density);
             titlePaint.setLetterSpacing(0.08f);
             titlePaint.setColor(Color.WHITE);
 
             subtitlePaint.setTextAlign(Paint.Align.CENTER);
             subtitlePaint.setTypeface(android.graphics.Typeface.create(
                     "serif", android.graphics.Typeface.NORMAL));
-            subtitlePaint.setTextSize(22f * density);
+            subtitlePaint.setTextSize(36f * density);
             subtitlePaint.setColor(Color.WHITE);
             subtitlePaint.setShadowLayer(9f * density, 0f, 0f,
                     Color.argb(75, 255, 255, 255));
@@ -598,6 +609,18 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                         },
                         new float[]{0f, 0.25f, 0.50f, 0.75f, 1f}
                 );
+                plasmaShader = new android.graphics.SweepGradient(
+                        cx, cy,
+                        new int[]{
+                                Color.argb(56, 255, 255, 255),
+                                Color.TRANSPARENT,
+                                Color.argb(31, 255, 255, 255),
+                                Color.TRANSPARENT,
+                                Color.argb(56, 255, 255, 255)
+                        },
+                        new float[]{0f, 0.25f, 0.50f, 0.75f, 1f}
+                );
+                plasmaPaint.setShader(plasmaShader);
                 haloShader = new android.graphics.RadialGradient(
                         cx, cy, outerRadius * 1.35f,
                         new int[]{
@@ -634,13 +657,17 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 subtitlePaint.setShader(textShader);
             }
 
-            // Soft plasma-like halo, matching the supplied HTML design.
+            // Soft radial aura plus the slowly rotating blurred plasma from the HTML.
             canvas.drawCircle(cx, cy, outerRadius, haloPaint);
+            long animationTime = SystemClock.uptimeMillis();
+            float plasmaRotation = (animationTime % 10000L) * (360f / 10000f);
+            plasmaMatrix.setRotate(plasmaRotation, cx, cy);
+            plasmaShader.setLocalMatrix(plasmaMatrix);
+            canvas.drawCircle(cx, cy, outerRadius, plasmaPaint);
 
-            // Fine static edge and a slowly rotating silver-white neon ring.
+            // Fine silver-white neon ring, rotating at the HTML's 5.5 second cycle.
             canvas.drawCircle(cx, cy, ringRadius, ringEdgePaint);
-            float rotation = (SystemClock.uptimeMillis() % 5500L)
-                    * (360f / 5500f);
+            float rotation = (animationTime % 5500L) * (360f / 5500f);
             ringMatrix.setRotate(rotation, cx, cy);
             ringShader.setLocalMatrix(ringMatrix);
             ringPaint.setShader(ringShader);
@@ -652,8 +679,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             canvas.drawCircle(cx, cy, coreRadius, coreEdgePaint);
 
             // Typography follows the uploaded HTML mockup.
-            canvas.drawText("БОС ОРЫНДЫ", cx, cy - 4f * density, titlePaint);
-            canvas.drawText("таңдаңыз", cx, cy + 22f * density, subtitlePaint);
+            canvas.drawText("БОС ОРЫНДЫ", cx, cy - 14f * density, titlePaint);
+            canvas.drawText("таңдаңыз", cx, cy + 27f * density, subtitlePaint);
 
             // Keep the subtle animated ring alive while the picker is visible.
             postInvalidateDelayed(33L);
