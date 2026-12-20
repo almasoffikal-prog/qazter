@@ -119,9 +119,9 @@ public final class MainActivity extends Activity {
 
         TextView note = new TextView(this);
         note.setText(
-                "Ескерту: шеңберді тану Android 13 (API 33) немесе одан кейінгі " +
-                "нұсқада жұмыс істейді. Қызмет тек әдепкі Home Screen терезесін " +
-                "анықтағанда ғана терминалды ашады."
+                "QazTer сағаты тек әдепкі Home Screen алдыңғы орында болғанда көрінеді. " +
+                "Ойындар мен басқа қолданбаларда сағат жасырылады және олардың " +
+                "сенсорлық әрекеттері ұсталмайды."
         );
         note.setTextColor(Color.LTGRAY);
         note.setTextSize(13);
@@ -135,9 +135,7 @@ public final class MainActivity extends Activity {
 
     private void updateServiceStatus() {
         if (serviceStatus == null) return;
-        if (android.os.Build.VERSION.SDK_INT < 33) {
-            serviceStatus.setText("Шеңбер тану үшін Android 13 немесе кейінгі нұсқа қажет.");
-        } else if (isGestureServiceEnabled()) {
+        if (isGestureServiceEnabled()) {
             serviceStatus.setText("QazTer Gesture қызметі қосылған.");
         } else {
             serviceStatus.setText("QazTer Gesture қызметі әлі қосылмаған.");
