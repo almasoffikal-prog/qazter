@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
     private Button widgetButton;
     private boolean terminalVisible;
 
+    private static final int REQUEST_UNINSTALL_PACKAGE = 7402;
     private static final int REQUEST_UNKNOWN_SOURCES = 7403;
 
     private volatile String nativeDownloadState;
@@ -491,6 +492,18 @@ public final class MainActivity extends Activity {
     }
 
 
+    private String appDownloadStateJson(String status, long downloaded, long total, String message) {
+        JSONObject result = new JSONObject();
+        try {
+            result.put("status", status);
+            result.put("downloaded", downloaded);
+            result.put("total", total);
+            if (message != null && !message.isEmpty()) result.put("message", message);
+        } catch (Exception ignored) {
+        }
+        return result.toString();
+    }
+
     private String inspectCompletedApk(String apkPath, String expectedPackage) {
         try {
             File apkFile = new File(apkPath);
@@ -601,6 +614,26 @@ public final class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
 
+        if (requestCode == REQUEST_UNINSTALL_PACKAGE) {
+            String packageName = pendingUninstallPackage;
+            pendingUninstallPackage = null;
+            boolean removed = packageName != null && !isPackageInstalled(packageName);
+            String state = removed ? "uninstalled" : "uninstall_cancelled";
+            long id = QazTerDownloadService.preferences(this).getLong("id", -1L);
+            QazTerDownloadService.saveState(this, id, state, 0, 0, "",
+                    removed ? "" : "Өшіру расталмады.");
+            if (removed && pendingInstallUri != null && pendingInstallPackage != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                        && !getPackageManager().canRequestPackageInstalls()) {
+                    Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivityForResult(settings, REQUEST_UNKNOWN_SOURCES);
+                } else {
+                    createPackageInstallerSession(pendingInstallUri.getPath(), pendingInstallPackage);
+                }
+            }
+            return;
+        }
         if (requestCode == REQUEST_UNKNOWN_SOURCES) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     && getPackageManager().canRequestPackageInstalls()) {
