@@ -305,59 +305,110 @@ function showAppCard(app,state='Орнатылып жатыр...'){
  output.appendChild(card);output.scrollTop=output.scrollHeight;
  return {card,status,progress};
 }
-function startBrowserDownload(url,filename){
- // Trigger the browser's native download directly from the Enter-key user gesture.
- const a=document.createElement('a');a.href=url;a.download=filename;a.style.display='none';
- document.body.appendChild(a);a.click();a.remove();
+
+function showNativeInstallState(ui,state){
+ ui.card.classList.remove('installing','downloaded','installed','download-error');
+ ui.progress.classList.remove('installing','done');
+ if(state==='running'||state==='pending'||state==='paused'||state==='processing'){
+  ui.card.classList.add('installing');ui.progress.classList.add('installing');
+ }
 }
-async function verifyOnayDownload(app,ui){
- try{
-  const url=REPOSITORY_URL+'/download/'+encodeURIComponent(app.slug);
-  const r=await fetch(url,{method:'HEAD',cache:'no-store'});
-  if(!r.ok)throw new Error('Қойма файлына қол жеткізу қатесі (HTTP '+r.status+').');
-  const type=(r.headers.get('content-type')||'').toLowerCase();
-  const size=Number(r.headers.get('content-length')||0);
-  if(!type.includes('application/vnd.android.package-archive'))throw new Error('Қоймадағы файл APK форматына сәйкес емес.');
-  if(size && size!==Number(app.file_size))throw new Error('APK көлемі каталогтағы мәнмен сәйкес емес.');
-  // Keep the same green terminal animation as the original sample; do not label it as installed.
-  await new Promise(resolve=>setTimeout(resolve,1800));
-  ui.card.classList.remove('installing');ui.card.classList.add('downloaded');
-  ui.progress.classList.remove('installing');ui.progress.classList.add('done');
-  const shownSize=size||Number(app.file_size);
-  ui.status.textContent='Орнатуды аяқтаңыз';
-  print('✓ Onay · APK файлы тексерілді ('+formatBytes(shownSize)+').','line white');
-  if(/Android/i.test(navigator.userAgent)){
-   print('APK жүктелді. Android жүйесінде ашып, орнатуды растаңыз.','line white');
-  }else{
-   print('APK жүктелді. Орнатуды Android құрылғысында аяқтаңыз.','line white');
-  }
- }catch(e){
-  ui.card.classList.remove('installing');ui.card.classList.add('download-error');
-  ui.progress.classList.remove('installing');
-  ui.status.textContent='Қате: '+(e.message||String(e));
+function finishNativeInstall(ui,status,message){
+ ui.card.classList.remove('installing','downloaded','installed','download-error');
+ ui.progress.classList.remove('installing','done');
+ if(status==='installed'||status==='already_installed'){
+  ui.card.classList.add('installed');ui.progress.classList.add('done');
+  ui.status.textContent=status==='already_installed'?'Қолданба орнатылған':'Орнату расталды';
+  print(status==='already_installed'?'✓ Қолданба бұрыннан орнатылған.':'✓ Android жүйесі қолданба орнатылғанын растады.','line white');
+ }else if(status==='uninstall_confirmation'){
+  ui.status.textContent='Қолтаңба сәйкес емес — өшіруді растаңыз';
+  print('Пакет атауы бірдей, бірақ әзірлеуші қолтаңбасы басқа. Android жүйесіндегі өшіру терезесінде нақты қолданбаны тексеріп, өзіңіз растаңыз.','line white');
+ }else if(status==='uninstalled'){
+  ui.status.textContent='Ескі қолданба өшірілді';
+  print('✓ Қолданбаның өшірілгені Android жүйесінен тексерілді. Терминалға оралдыңыз. Қайта орнату үшін «орнат оңай» командасын беріңіз.','line white');
+ }else{
+  ui.card.classList.add('download-error');
+  ui.status.textContent=message||'Әрекет аяқталмады';
   print(ui.status.textContent,'line white');
  }
 }
+window.onQazterInstallEvent=function(event,packageName){
+ if(!window.__qazterInstallUi)return;
+ const ui=window.__qazterInstallUi;
+ if(event==='uninstalled'){
+  finishNativeInstall(ui,'uninstalled');
+ }else if(event==='installed'){
+  finishNativeInstall(ui,'installed');
+ }else if(event==='install_cancelled'){
+  finishNativeInstall(ui,'install_cancelled','Орнату қолданушы тарапынан тоқтатылды.');
+ }else if(event==='uninstall_cancelled'){
+  finishNativeInstall(ui,'uninstall_cancelled','Өшіру расталмады. Қолданба сақталды.');
+ }else if(event==='permission_cancelled'){
+  finishNativeInstall(ui,'permission_cancelled','Белгісіз көздерден орнатуға рұқсат берілмеді.');
+ }else{
+  finishNativeInstall(ui,'error','Android әрекетін аяқтай алмады: '+packageName);
+ }
+};
 async function installApp(query=''){
  const q=normalize(query||'оңай');
  if(q && !['онай','оңай','onay','onai'].includes(q)){
-  print('Бұл қоймада «Оңай (ONAY)» қолданбасы бар. Команда: орнату','line white');return;
+  print('Бұл қоймада «Оңай (ONAY)» қолданбасы бар. Команда: орнату оңай','line white');return;
+ }
+ if(!window.AndroidBridge||!AndroidBridge.startOnayDownload||!AndroidBridge.getOnayDownloadState){
+  print('Нақты Android орнату қызметі қолжетімсіз. Бұл әрекетті QazTer Android қолданбасынан орындаңыз.','line white');return;
  }
  const app={slug:'onay',name:'Onay',version:'1.0.0',platform:'android',file_size:6223105,mime_type:'application/vnd.android.package-archive'};
- const ui=showAppCard(app,'Орнатылып жатыр...');
- const downloadUrl=REPOSITORY_URL+'/download/onay';
- app.download_url=downloadUrl;app.page_url=downloadUrl;lastFoundApp=app;
+ const ui=showAppCard(app,'Android жүктеу қызметі іске қосылуда...');
+ window.__qazterInstallUi=ui;
+ lastFoundApp=app;
  try{
-  // Start the real APK download immediately. The Worker streams the private R2 object
-  // with Content-Disposition: attachment; filename=ONAY.apk.
-  startBrowserDownload(downloadUrl,'ONAY.apk');
-  ui.status.textContent='Орнатылып жатыр...';
-  print('Onay табылды. Нақты APK жүктеуі басталды.','line white');
-  await verifyOnayDownload(app,ui);
+  const raw=AndroidBridge.startOnayDownload(
+   REPOSITORY_URL+'/download/onay','ONAY.apk','kz.onay'
+  );
+  const started=JSON.parse(raw);
+  if(started.status!=='started'||!started.downloadId)throw new Error(started.message||'Android жүктеуді бастамады.');
+  const id=Number(started.downloadId);
+  ui.status.textContent='Android жүктеуі басталды';
+  print('ONAY APK жүктеуі Android DownloadManager арқылы басталды.','line white');
+  let finished=false;
+  const poll=async()=>{
+   if(finished)return;
+   try{
+    const state=JSON.parse(AndroidBridge.getOnayDownloadState(id));
+    const downloaded=Number(state.downloaded)||0,total=Number(state.total)||0;
+    if(total>0){
+     const percent=Math.min(100,Math.floor(downloaded/total*100));
+     ui.status.textContent='Нақты жүктеу: '+percent+'% ('+formatBytes(downloaded)+' / '+formatBytes(total)+')';
+     ui.progress.style.setProperty('--download-progress',percent+'%');
+    }else if(state.status==='running'||state.status==='pending'||state.status==='paused'){
+     ui.status.textContent=state.status==='paused'?'Жүктеу уақытша тоқтады':'Android жүктеуі жүріп жатыр: '+formatBytes(downloaded);
+    }
+    if(['already_installed','installer_confirmation','uninstall_confirmation'].includes(state.status)){
+     finished=true;
+     if(state.status==='already_installed')finishNativeInstall(ui,'already_installed');
+     else if(state.status==='uninstall_confirmation')finishNativeInstall(ui,'uninstall_confirmation');
+     else{
+      ui.status.textContent='Android орнату растауын күтіп тұр';
+      print('APK тексерілді. Android жүйесінің орнату терезесінде растаңыз.','line white');
+     }
+     return;
+    }
+    if(state.status==='installed'){finished=true;finishNativeInstall(ui,'installed');return;}
+    if(state.status==='uninstalled'){finished=true;finishNativeInstall(ui,'uninstalled');return;}
+    if(['download_failed','error'].includes(state.status)){
+     finished=true;finishNativeInstall(ui,'error',state.message||'APK жүктелмеді немесе тексерілмеді.');return;
+    }
+    if(state.status==='install_cancelled'||state.status==='uninstall_cancelled'||state.status==='permission_cancelled'){
+     finished=true;finishNativeInstall(ui,state.status,state.message);return;
+    }
+    setTimeout(poll,700);
+   }catch(e){
+    finished=true;finishNativeInstall(ui,'error','Android күйін оқу қатесі: '+(e.message||String(e)));
+   }
+  };
+  poll();
  }catch(e){
-  ui.card.classList.remove('installing');ui.card.classList.add('download-error');
-  ui.progress.classList.remove('installing');ui.status.textContent='Жүктеу қатесі: '+(e.message||String(e));
-  print(ui.status.textContent,'line white');
+  finishNativeInstall(ui,'error','Орнатуды бастау қатесі: '+(e.message||String(e)));
  }
 }
 
