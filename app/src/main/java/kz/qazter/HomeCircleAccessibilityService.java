@@ -86,14 +86,20 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private long lastLaunchTime;
     private long lastSearchRecoveryTime;
     private long lastHomeEventTime;
-    private static final long UPDATE_CHECK_INTERVAL_MS = 60L * 60L * 1000L;
+    // Poll GitHub Releases every five minutes while Accessibility is active.
+    // A Home Screen transition also triggers an immediate check.
+    private static final long UPDATE_CHECK_INTERVAL_MS = 5L * 60L * 1000L;
+    private static final long UPDATE_CHECK_MIN_INTERVAL_MS = 30L * 1000L;
     private QazTerUpdateManager.ReleaseInfo latestQazTerUpdate;
+    private long lastUpdateCheckElapsed;
+    private boolean updateCheckInProgress;
+    private boolean updateCheckRequested;
     private View updateBannerView;
     private String shownUpdateVersion;
     private boolean serviceDestroyed;
     private final Runnable updateCheckLoop = new Runnable() {
         @Override public void run() {
-            checkForQazTerUpdate();
+            checkForQazTerUpdate(false);
             if (!serviceDestroyed) mainHandler.postDelayed(this, UPDATE_CHECK_INTERVAL_MS);
         }
     };
@@ -381,6 +387,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             terminalLaunchInProgress = false;
             scheduleOverlaySync();
             syncUpdateBanner();
+            // A newly visible real Home Screen always triggers a fresh server check.
+            checkForQazTerUpdate(true);
         }
     }
 
@@ -426,12 +434,35 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     }
 
 
-    private void checkForQazTerUpdate() {
+    private void checkForQazTerUpdate(boolean force) {
+        if (serviceDestroyed) return;
+
+        long now = SystemClock.elapsedRealtime();
+        if (updateCheckInProgress) {
+            if (force) updateCheckRequested = true;
+            return;
+        }
+        if (!force && now - lastUpdateCheckElapsed < UPDATE_CHECK_MIN_INTERVAL_MS) return;
+
+        updateCheckInProgress = true;
+        lastUpdateCheckElapsed = now;
         QazTerUpdateManager.checkForUpdate(this, result -> {
-            if (serviceDestroyed || !result.successful) return;
-            latestQazTerUpdate = result.release;
-            if (homeForeground && isDefaultHomeInForeground()) syncUpdateBanner();
-            else hideUpdateBanner();
+            updateCheckInProgress = false;
+            if (serviceDestroyed) return;
+
+            if (result.successful) {
+                latestQazTerUpdate = result.release;
+                if (homeForeground && isDefaultHomeInForeground()) syncUpdateBanner();
+                else hideUpdateBanner();
+            } else if (homeForeground && isDefaultHomeInForeground()) {
+                // Keep showing a previously discovered update during temporary network errors.
+                syncUpdateBanner();
+            }
+
+            if (updateCheckRequested) {
+                updateCheckRequested = false;
+                mainHandler.post(() -> checkForQazTerUpdate(true));
+            }
         });
     }
 
