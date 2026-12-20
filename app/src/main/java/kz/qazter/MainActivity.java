@@ -401,6 +401,7 @@ public final class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 showTerminalOnly(view);
+                dispatchOnayInstallStateToTerminal();
             }
 
             @Override
@@ -710,7 +711,16 @@ public final class MainActivity extends Activity {
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O
                 || getPackageManager().canRequestPackageInstalls()) {
-            beginOnayInstall(url, filename);
+            android.content.SharedPreferences downloadPrefs =
+                    QazTerAppDownloadService.preferences(this);
+            String state = downloadPrefs.getString("state", "");
+            String path = downloadPrefs.getString("file_path", "");
+            if ("permission_required".equals(state) && !path.isEmpty()
+                    && new java.io.File(path).isFile()) {
+                processDownloadedOnayApk(new java.io.File(path));
+            } else {
+                beginOnayInstall(url, filename);
+            }
         } else {
             setOnayDownloadState("permission_cancelled",
                     "APK орнатуға рұқсат берілмеді.");
