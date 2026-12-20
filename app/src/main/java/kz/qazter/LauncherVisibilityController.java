@@ -7,6 +7,7 @@ import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Process;
 import android.provider.Settings;
@@ -29,6 +30,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class LauncherVisibilityController {
     private static final String TAG = "QazTerLauncherVisibility";
     private static final String LAUNCHER_ALIAS = "kz.qazter.QazTerLauncher";
+    public static final String DIAGNOSTIC_PREFS = "qazter_launcher_visibility";
+    public static final String KEY_PERMISSION_CURRENT = "permission_currently_granted";
+    public static final String KEY_PERMISSION_EVER = "permission_ever_granted";
+    public static final String KEY_PERMISSION_FIRST_GRANTED_AT = "permission_first_granted_at";
+    public static final String KEY_LAST_SYNC_AT = "launcher_last_sync_at";
+    public static final String KEY_ALIAS_STATE = "launcher_alias_state";
+    public static final String KEY_ALIAS_LISTED = "launcher_alias_listed";
 
     private static final ExecutorService EXECUTOR =
             Executors.newSingleThreadExecutor(r -> {
@@ -144,6 +152,22 @@ public final class LauncherVisibilityController {
                 break;
             }
         }
+
+        SharedPreferences record = context.getSharedPreferences(
+                DIAGNOSTIC_PREFS, Context.MODE_PRIVATE);
+        SharedPreferences.Editor recordEditor = record.edit()
+                .putBoolean(KEY_PERMISSION_CURRENT, permissionGranted)
+                .putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis())
+                .putInt(KEY_ALIAS_STATE, confirmedState)
+                .putBoolean(KEY_ALIAS_LISTED, launcherListsAlias);
+        if (permissionGranted) {
+            if (!record.getBoolean(KEY_PERMISSION_EVER, false)) {
+                recordEditor.putLong(KEY_PERMISSION_FIRST_GRANTED_AT,
+                        System.currentTimeMillis());
+            }
+            recordEditor.putBoolean(KEY_PERMISSION_EVER, true);
+        }
+        recordEditor.apply();
 
         boolean stateMatches = confirmedState == desiredState;
         boolean launcherIndexMatches = launcherListsAlias == expectedVisible;
