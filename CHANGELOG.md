@@ -1,5 +1,14 @@
 # Өзгерістер тарихы
 
+## 0.4.14 diagnostic — 2026-12-21
+
+- Separate debug APK uses applicationId `kz.qazter.diagnostic`, so it installs alongside production QazTer.
+- Accessibility permission is persisted (current state, ever-granted flag, first-granted timestamp).
+- Actual Accessibility service connection/disconnection is recorded and exposed to the diagnostic screen.
+- A separate always-visible `QazTer Test` launcher alias reports device/Android version, permission state, service state, main alias PackageManager state, and LauncherApps visibility.
+- Production update polling is disabled in the diagnostic package to prevent it from downloading the production APK.
+
+
 ## 0.4.13 — 2026-12-21
 
 - Launcher icon visibility екі бөлек класстан ортақ LauncherVisibilityController-ге біріктірілді.
