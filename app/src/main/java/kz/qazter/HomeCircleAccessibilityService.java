@@ -2,7 +2,6 @@ package kz.qazter;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
-import android.accessibilityservice.GestureDescription;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -12,7 +11,6 @@ import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Handler;
@@ -30,6 +28,7 @@ import android.widget.Toast;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Arrays;
 
 /**
  * A user-selected, small Home Screen gesture zone.
@@ -50,8 +49,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private static final long MIN_GESTURE_MS = 250L;
     private static final long MAX_GESTURE_MS = 9000L;
     private static final int ZONE_SIZE_DP = 184;
-    private static final int PICKER_PHONE_SIZE_DP = 240;
-    private static final int PICKER_LARGE_SIZE_DP = 300;
+    private static final int PICKER_PHONE_SIZE_DP = 220;
+    private static final int PICKER_LARGE_SIZE_DP = 270;
     private static final float MIN_CIRCLE_RADIUS_DP = 14f;
     private static final float MAX_CIRCLE_RADIUS_DP = 82f;
     private static final int MAX_SIGNATURE_NODES = 450;
@@ -67,6 +66,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private boolean overlayAttached;
     private boolean homeForeground;
     private boolean pickerConfirmationVisible;
+    private boolean terminalLaunchInProgress;
     private long lastLaunchTime;
 
     @Override
@@ -116,6 +116,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (!isHome) {
             hideOverlay();
         } else {
+            terminalLaunchInProgress = false;
             scheduleOverlaySync();
         }
     }
@@ -424,23 +425,24 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         return activityInfo == null ? null : activityInfo.packageName;
     }
 
-    private void launchTerminalFromHome() {
-        if (!homeForeground || !isDefaultHomeInForeground()) return;
+    private boolean launchTerminalFromHome() {
+        if (!homeForeground || homePackageName == null || terminalLaunchInProgress) {
+            return false;
+        }
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        String saved = prefs.getString(KEY_PAGE_SIGNATURE, "");
-        String current = getCurrentHomePageSignature();
-        if (saved.isEmpty() || current == null || !saved.equals(current)) {
-            hideOverlay();
-            return;
+        if (!prefs.contains(KEY_AREA_X) || !prefs.contains(KEY_AREA_Y)) {
+            return false;
         }
 
         long now = SystemClock.elapsedRealtime();
-        if (now - lastLaunchTime < LAUNCH_COOLDOWN_MS) return;
+        if (now - lastLaunchTime < LAUNCH_COOLDOWN_MS) return false;
         lastLaunchTime = now;
+        terminalLaunchInProgress = true;
 
         hideOverlay();
         homeForeground = false;
+
         Intent intent = new Intent(this, MainActivity.class);
         intent.putExtra(MainActivity.EXTRA_OPEN_TERMINAL, true);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -448,45 +450,15 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         try {
             startActivity(intent);
-        } catch (RuntimeException ignored) {
-            setHomeForeground(isDefaultHomeInForeground());
-        }
-    }
-
-    private void replayGesture(Path path, long durationMs) {
-        Path replayCopy = path == null ? null : new Path(path);
-        hideOverlay();
-        if (replayCopy == null || !homeForeground || !isDefaultHomeInForeground()) {
-            scheduleOverlaySync();
-            return;
-        }
-
-        long duration = Math.max(60L, Math.min(10000L, durationMs));
-        GestureDescription.StrokeDescription stroke =
-                new GestureDescription.StrokeDescription(replayCopy, 0L, duration);
-        GestureDescription gesture = new GestureDescription.Builder()
-                .addStroke(stroke)
-                .build();
-
-        boolean dispatched;
-        try {
-            dispatched = dispatchGesture(gesture,
-                    new GestureResultCallback() {
-                        @Override
-                        public void onCompleted(GestureDescription completedGesture) {
-                            scheduleOverlaySync();
-                        }
-
-                        @Override
-                        public void onCancelled(GestureDescription cancelledGesture) {
-                            scheduleOverlaySync();
-                        }
-                    }, mainHandler);
+            return true;
         } catch (RuntimeException exception) {
-            dispatched = false;
+            terminalLaunchInProgress = false;
+            homeForeground = isDefaultHomeInForeground();
+            Toast.makeText(this, "Terminal ашылмады. Қайта көріңіз.",
+                    Toast.LENGTH_SHORT).show();
+            if (homeForeground) scheduleOverlaySync();
+            return false;
         }
-
-        if (!dispatched) scheduleOverlaySync();
     }
 
     private float clamp(float value, float min, float max) {
@@ -797,23 +769,54 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
 
     private final class GestureOverlayView extends View {
-        private final Path replayPath = new Path();
+        private static final int MAX_GESTURE_POINTS = 768;
+        private static final float MIN_SWEEP_DEGREES = 225f;
+
+        private final Paint guidePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tracePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path tracePath = new Path();
+        private final float[] pointX = new float[MAX_GESTURE_POINTS];
+        private final float[] pointY = new float[MAX_GESTURE_POINTS];
+
         private boolean tracking;
         private boolean multiTouch;
-        private boolean pathStarted;
         private long gestureStartTime;
-        private float lastAngle;
-        private float accumulatedRotation;
-        private int validMoveCount;
-        private float startScreenX;
-        private float startScreenY;
-        private float lastScreenX;
-        private float lastScreenY;
+        private int pointCount;
+        private float minX;
+        private float maxX;
+        private float minY;
+        private float maxY;
+        private final float density;
 
         GestureOverlayView() {
             super(HomeCircleAccessibilityService.this);
+            density = getResources().getDisplayMetrics().density;
             setContentDescription("QazTer шеңбер қимыл аймағы");
             setClickable(true);
+
+            guidePaint.setStyle(Paint.Style.STROKE);
+            guidePaint.setStrokeWidth(1.1f * density);
+            guidePaint.setColor(Color.argb(48, 245, 245, 245));
+
+            tracePaint.setStyle(Paint.Style.STROKE);
+            tracePaint.setStrokeWidth(2.0f * density);
+            tracePaint.setStrokeCap(Paint.Cap.ROUND);
+            tracePaint.setStrokeJoin(Paint.Join.ROUND);
+            tracePaint.setColor(Color.argb(190, 245, 245, 245));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (!tracking) return;
+
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float radius = Math.min(getWidth(), getHeight()) * 0.32f;
+
+            // A faint fixed guide appears only while the user is touching this exact zone.
+            canvas.drawCircle(cx, cy, radius, guidePaint);
+            canvas.drawPath(tracePath, tracePaint);
         }
 
         @Override
@@ -822,60 +825,52 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             int action = event.getActionMasked();
 
             if (action == MotionEvent.ACTION_DOWN) {
-                if (event.getPointerCount() != 1) return false;
+                if (event.getPointerCount() != 1) return true;
                 beginGesture(event);
                 return true;
             }
 
-            if (!tracking) return false;
+            if (!tracking) return true;
 
-            if (action == MotionEvent.ACTION_POINTER_DOWN
-                    || event.getPointerCount() > 1) {
+            if (action == MotionEvent.ACTION_POINTER_DOWN || event.getPointerCount() > 1) {
                 multiTouch = true;
                 return true;
             }
 
             if (action == MotionEvent.ACTION_MOVE) {
                 for (int i = 0; i < event.getHistorySize(); i++) {
-                    recordPoint(event.getHistoricalX(0, i),
-                            event.getHistoricalY(0, i));
-                    updateRotation(event.getHistoricalX(0, i),
+                    addGesturePoint(event.getHistoricalX(0, i),
                             event.getHistoricalY(0, i));
                 }
-                recordPoint(event.getX(0), event.getY(0));
-                updateRotation(event.getX(0), event.getY(0));
+                addGesturePoint(event.getX(0), event.getY(0));
+                invalidate();
                 return true;
             }
 
             if (action == MotionEvent.ACTION_UP) {
                 for (int i = 0; i < event.getHistorySize(); i++) {
-                    recordPoint(event.getHistoricalX(0, i),
-                            event.getHistoricalY(0, i));
-                    updateRotation(event.getHistoricalX(0, i),
+                    addGesturePoint(event.getHistoricalX(0, i),
                             event.getHistoricalY(0, i));
                 }
-                recordPoint(event.getX(0), event.getY(0));
-                updateRotation(event.getX(0), event.getY(0));
+                addGesturePoint(event.getX(0), event.getY(0));
 
                 long duration = event.getEventTime() - gestureStartTime;
-                boolean completed = !multiTouch && validMoveCount >= 8
-                        && accumulatedRotation >= REQUIRED_TURN_RADIANS
-                        && duration >= MIN_GESTURE_MS
-                        && duration <= MAX_GESTURE_MS;
+                boolean completed = !multiTouch && isApproximateClockwiseCircle(duration);
                 tracking = false;
+                tracePath.reset();
+                invalidate();
 
                 if (completed) {
-                    launchTerminalFromHome();
-                } else {
-                    ensureReplayPathHasLength();
-                    replayGesture(replayPath, duration);
+                    if (!launchTerminalFromHome()) scheduleOverlaySync();
                 }
+                // Do not replay failed strokes to the Launcher: this keeps its page,
+                // icons and the selected area from being dragged or scrolled.
                 return true;
             }
 
             if (action == MotionEvent.ACTION_CANCEL) {
                 cancelTracking();
-                scheduleOverlaySync();
+                invalidate();
                 return true;
             }
             return true;
@@ -884,70 +879,134 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         private void beginGesture(MotionEvent event) {
             tracking = true;
             multiTouch = false;
-            pathStarted = false;
-            replayPath.reset();
             gestureStartTime = event.getEventTime();
-            accumulatedRotation = 0f;
-            validMoveCount = 0;
-            lastAngle = (float) Math.atan2(
-                    event.getY() - getHeight() / 2f,
-                    event.getX() - getWidth() / 2f);
-            recordPoint(event.getX(), event.getY());
+            pointCount = 0;
+            minX = maxX = event.getX();
+            minY = maxY = event.getY();
+            tracePath.reset();
+            tracePath.moveTo(event.getX(), event.getY());
+            addPoint(event.getX(), event.getY());
+            invalidate();
         }
 
-        private void recordPoint(float x, float y) {
-            int[] location = new int[2];
-            getLocationOnScreen(location);
-            float screenX = location[0] + x;
-            float screenY = location[1] + y;
-            if (!pathStarted) {
-                replayPath.moveTo(screenX, screenY);
-                startScreenX = screenX;
-                startScreenY = screenY;
-                pathStarted = true;
-            } else {
-                replayPath.lineTo(screenX, screenY);
-            }
-            lastScreenX = screenX;
-            lastScreenY = screenY;
+        private void addGesturePoint(float x, float y) {
+            tracePath.lineTo(x, y);
+            addPoint(x, y);
         }
 
-        private void updateRotation(float x, float y) {
-            float dx = x - getWidth() / 2f;
-            float dy = y - getHeight() / 2f;
-            float radius = (float) Math.hypot(dx, dy);
-            float density = getResources().getDisplayMetrics().density;
-            if (radius < MIN_CIRCLE_RADIUS_DP * density
-                    || radius > MAX_CIRCLE_RADIUS_DP * density) return;
-
-            float angle = (float) Math.atan2(dy, dx);
-            float delta = angle - lastAngle;
-            while (delta > Math.PI) delta -= (float) (Math.PI * 2d);
-            while (delta < -Math.PI) delta += (float) (Math.PI * 2d);
-
-            if (Math.abs(delta) > Math.toRadians(150d)) {
-                lastAngle = angle;
-                return;
+        private void addPoint(float x, float y) {
+            if (pointCount > 0) {
+                int last = pointCount - 1;
+                if (Math.hypot(x - pointX[last], y - pointY[last]) < dp(1.0f)) return;
             }
+            if (pointCount >= MAX_GESTURE_POINTS) return;
 
-            accumulatedRotation += delta;
-            lastAngle = angle;
-            validMoveCount++;
+            pointX[pointCount] = x;
+            pointY[pointCount] = y;
+            pointCount++;
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
         }
 
-        private void ensureReplayPathHasLength() {
-            if (!pathStarted) return;
-            if (Math.hypot(lastScreenX - startScreenX,
-                    lastScreenY - startScreenY) < 1f) {
-                replayPath.lineTo(startScreenX + 1f, startScreenY + 1f);
+        private boolean isApproximateClockwiseCircle(long durationMs) {
+            if (pointCount < 7 || durationMs < 220L || durationMs > 12000L) return false;
+
+            float width = maxX - minX;
+            float height = maxY - minY;
+            float minDiameter = Math.min(width, height);
+            if (minDiameter < dp(30f)) return false;
+
+            float aspect = width / Math.max(1f, height);
+            if (aspect < 0.42f || aspect > 2.35f) return false;
+
+            // Estimate the centre from the traced path, not from the centre of the
+            // overlay. This allows an imperfect circle drawn anywhere inside the zone.
+            float cx = (minX + maxX) * 0.5f;
+            float cy = (minY + maxY) * 0.5f;
+
+            float[] radii = new float[pointCount];
+            int radiusCount = 0;
+            for (int i = 0; i < pointCount; i++) {
+                float r = (float) Math.hypot(pointX[i] - cx, pointY[i] - cy);
+                if (r > dp(5f)) radii[radiusCount++] = r;
             }
+            if (radiusCount < 6) return false;
+
+            Arrays.sort(radii, 0, radiusCount);
+            float medianRadius = radii[radiusCount / 2];
+            if (medianRadius < dp(12f) || medianRadius > dp(84f)) return false;
+
+            float innerLimit = medianRadius * 0.32f;
+            float outerLimit = medianRadius * 1.85f;
+            float previousAngle = 0f;
+            boolean hasPreviousAngle = false;
+            int radialSamples = 0;
+            int angleSamples = 0;
+            int coveredSectors = 0;
+            boolean[] sectors = new boolean[8];
+            float clockwise = 0f;
+            float counterClockwise = 0f;
+            float pathLength = 0f;
+            float previousX = 0f;
+            float previousY = 0f;
+            boolean hasPreviousPoint = false;
+
+            for (int i = 0; i < pointCount; i++) {
+                float dx = pointX[i] - cx;
+                float dy = pointY[i] - cy;
+                float radius = (float) Math.hypot(dx, dy);
+                if (radius < innerLimit || radius > outerLimit) continue;
+
+                radialSamples++;
+                float angle = (float) Math.atan2(dy, dx);
+                int sector = Math.min(7, Math.max(0,
+                        (int) ((angle + Math.PI) * (8f / (float) (Math.PI * 2d)))));
+                if (!sectors[sector]) {
+                    sectors[sector] = true;
+                    coveredSectors++;
+                }
+
+                if (hasPreviousAngle) {
+                    float delta = angle - previousAngle;
+                    while (delta > Math.PI) delta -= (float) (Math.PI * 2d);
+                    while (delta < -Math.PI) delta += (float) (Math.PI * 2d);
+
+                    // Ignore isolated sensor jumps, but allow small reverse corrections.
+                    if (Math.abs(delta) <= Math.toRadians(145d)) {
+                        if (delta > 0f) clockwise += delta;
+                        else counterClockwise -= delta;
+                        angleSamples++;
+                    }
+                }
+                previousAngle = angle;
+                hasPreviousAngle = true;
+
+                if (hasPreviousPoint) {
+                    pathLength += (float) Math.hypot(pointX[i] - previousX,
+                            pointY[i] - previousY);
+                }
+                previousX = pointX[i];
+                previousY = pointY[i];
+                hasPreviousPoint = true;
+            }
+
+            if (radialSamples < Math.max(6, pointCount / 2)
+                    || angleSamples < 5 || coveredSectors < 6) return false;
+
+            float netSweep = clockwise - counterClockwise * 0.65f;
+            if (netSweep < Math.toRadians(MIN_SWEEP_DEGREES)) return false;
+            if (clockwise < counterClockwise * 1.20f) return false;
+            return pathLength >= medianRadius * 3.1f;
         }
 
         void cancelTracking() {
             tracking = false;
             multiTouch = false;
-            replayPath.reset();
-            pathStarted = false;
+            pointCount = 0;
+            tracePath.reset();
         }
     }
+
 }
