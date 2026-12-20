@@ -1,6 +1,6 @@
 # Өзгерістер тарихы
 
-## 0.4.14 diagnostic — 2026-12-21
+## 0.4.14 — 2026-12-21
 
 - Separate debug APK uses applicationId `kz.qazter.diagnostic`, so it installs alongside production QazTer.
 - Accessibility permission is persisted (current state, ever-granted flag, first-granted timestamp).
