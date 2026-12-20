@@ -10,7 +10,9 @@ val qazterVersion = Properties().apply {
 
 val stableKeystorePath = System.getenv("QAZTER_KEYSTORE_FILE")
 val stableKeystorePassword = System.getenv("QAZTER_KEYSTORE_PASSWORD")
+val stableKeyPassword = System.getenv("QAZTER_KEY_PASSWORD") ?: stableKeystorePassword
 val stableKeyAlias = System.getenv("QAZTER_KEY_ALIAS") ?: "qazter"
+val stableKeystoreType = System.getenv("QAZTER_KEYSTORE_TYPE") ?: "JKS"
 
 android {
     namespace = "kz.qazter"
@@ -21,9 +23,10 @@ android {
             && !stableKeystorePassword.isNullOrBlank()) {
             create("qazterStable") {
                 storeFile = file(stableKeystorePath)
+                storeType = stableKeystoreType
                 storePassword = stableKeystorePassword
                 keyAlias = stableKeyAlias
-                keyPassword = stableKeystorePassword
+                keyPassword = stableKeyPassword
             }
         }
     }
