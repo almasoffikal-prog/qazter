@@ -578,8 +578,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
         return totalRotation > MIN_ROTATION
                 && totalRotation < MAX_ROTATION
-                && averageRadius >= dp(18) / density
-                && averageRadius <= dp(51) / density
+                && averageRadius >= dp(18)
+                && averageRadius <= dp(51)
                 && minRadius >= averageRadius * 0.52f
                 && maxRadius <= averageRadius * 1.58f
                 && closure <= averageRadius * 0.58f
