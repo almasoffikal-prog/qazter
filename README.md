@@ -9,7 +9,7 @@ QazTer Android Home Screen Launcher-ін сақтайды. Терминал Home
 - Белгіше тек Android-тың жаһандық Accessibility күйі қосылып, дәл kz.qazter/.HomeCircleAccessibilityService enabled тізімінде болғанда ғана жасырылады; әйтпесе белгіше міндетті түрде қосулы қалады.
 - PackageManager арқылы QazTerLauncher activity-alias ENABLED/DISABLED күйі бекітіледі; Android 11+ жүйесінде SYNCHRONOUS жалауы фондық ағыннан қолданылады.
 - LauncherApps API арқылы QazTerLauncher шынымен іске қосылатын қолданбалар тізімінен кеткені тексеріледі; сәйкес келмесе қайта қолдану және диагностикалық журнал орындалады.
-- QazTer пакеті мен Accessibility Service өшірілмейді — тек App Drawer-дегі Launcher alias жасырылады. Қолданбаны Settings → Apps бөлімінен алып тастауға болмайды және бұл әдейі сақталады.
+- QazTer пакеті мен Accessibility Service өшірілмейді — тек App Drawer-дегі Launcher alias жасырылады. Бұл тек Launcher/App Drawer-дегі іске қосу белгішесін жасырады; Settings → Apps ішіндегі орнатылған қолданба жазбасы сақталады. Home Screen-ге қолданушы бұрын қолмен бекіткен shortcut-ты кей Launcher жеке кэш ретінде сақтауы мүмкін.
 
 ### 0.4.12 жаңартуы
 - Accessibility рұқсатын қосқаннан кейін белгіше күйі тек бір рет емес, Android Secure Settings өзгерісін бақылау арқылы қайта тексеріледі.
