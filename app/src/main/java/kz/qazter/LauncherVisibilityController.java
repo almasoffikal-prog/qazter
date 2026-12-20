@@ -19,16 +19,17 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Single source of truth for the QazTer launcher entry.
+ * Controls exactly one visible Android Launcher entry at a time.
  *
- * The icon remains available until the global Accessibility switch AND the
- * exact QazTer service entry are both enabled. Once permission is enabled,
- * only the launcher alias is disabled; the package and Accessibility service
- * stay installed and running.
+ * Without the complete QazTer Accessibility permission, QazTerLauncher is
+ * enabled and SettingsLauncher is disabled. When permission is fully granted,
+ * the two aliases are swapped: QazTerLauncher is disabled and SettingsLauncher
+ * is enabled. The terminal's MainActivity and its HTML assets are not changed.
  */
 public final class LauncherVisibilityController {
     private static final String TAG = "QazTerLauncherVisibility";
-    private static final String LAUNCHER_ALIAS = "kz.qazter.QazTerLauncher";
+    private static final String QAZTER_LAUNCHER_ALIAS = "kz.qazter.QazTerLauncher";
+    private static final String SETTINGS_LAUNCHER_ALIAS = "kz.qazter.SettingsLauncher";
 
     private static final ExecutorService EXECUTOR =
             Executors.newSingleThreadExecutor(r -> {
@@ -72,10 +73,7 @@ public final class LauncherVisibilityController {
         return false;
     }
 
-    /**
-     * Apply launcher changes off the main thread. SYNCHRONOUS persists the
-     * package restriction state before returning on API 30+.
-     */
+    /** Apply component changes off the main thread to avoid blocking Settings/Launcher. */
     public static void syncAsync(Context context) {
         final Context appContext = context.getApplicationContext();
         if (!IN_PROGRESS.compareAndSet(false, true)) {
@@ -99,12 +97,18 @@ public final class LauncherVisibilityController {
     private static void synchronizeNow(Context context) {
         final boolean permissionGranted =
                 isAccessibilityPermissionGranted(context);
-        final boolean expectedVisible = !permissionGranted;
-        final int desiredState = expectedVisible
+
+        final int qazterDesiredState = permissionGranted
+                ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                : PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+        final int settingsDesiredState = permissionGranted
                 ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                 : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
 
-        final ComponentName alias = new ComponentName(context, LAUNCHER_ALIAS);
+        final ComponentName qazterAlias =
+                new ComponentName(context, QAZTER_LAUNCHER_ALIAS);
+        final ComponentName settingsAlias =
+                new ComponentName(context, SETTINGS_LAUNCHER_ALIAS);
         final PackageManager manager = context.getPackageManager();
 
         int flags = PackageManager.DONT_KILL_APP;
@@ -112,73 +116,86 @@ public final class LauncherVisibilityController {
             flags |= PackageManager.SYNCHRONOUS;
         }
 
-        int confirmedState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
-        boolean launcherListsAlias = false;
+        int qazterState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
+        int settingsState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
+        boolean qazterListed = false;
+        boolean settingsListed = false;
 
-        for (int attempt = 0; attempt < 3; attempt++) {
+        for (int attempt = 0; attempt < 4; attempt++) {
             try {
-                int currentState = manager.getComponentEnabledSetting(alias);
-                if (currentState != desiredState || attempt > 0) {
-                    try {
-                        manager.setComponentEnabledSetting(alias, desiredState, flags);
-                    } catch (IllegalArgumentException unsupportedFlagCombination) {
-                        // OEM fallback: retain DONT_KILL_APP if SYNCHRONOUS is rejected.
-                        manager.setComponentEnabledSetting(
-                                alias, desiredState, PackageManager.DONT_KILL_APP);
-                    }
+                // Disable the old entry before enabling its replacement, so
+                // the app drawer does not intentionally expose two QazTer rows.
+                if (permissionGranted) {
+                    applyComponentState(manager, qazterAlias, qazterDesiredState, flags);
+                    applyComponentState(manager, settingsAlias, settingsDesiredState, flags);
+                } else {
+                    applyComponentState(manager, settingsAlias, settingsDesiredState, flags);
+                    applyComponentState(manager, qazterAlias, qazterDesiredState, flags);
                 }
 
-                confirmedState = manager.getComponentEnabledSetting(alias);
-                launcherListsAlias = isLauncherAliasListed(context, alias);
-                if (confirmedState == desiredState
-                        && launcherListsAlias == expectedVisible) {
-                    break;
-                }
+                qazterState = manager.getComponentEnabledSetting(qazterAlias);
+                settingsState = manager.getComponentEnabledSetting(settingsAlias);
+                qazterListed = isLauncherAliasListed(context, qazterAlias);
+                settingsListed = isLauncherAliasListed(context, settingsAlias);
 
-                if (attempt < 2) Thread.sleep(120L);
+                boolean stateMatches =
+                        qazterState == qazterDesiredState
+                                && settingsState == settingsDesiredState;
+                boolean listMatches =
+                        qazterListed == !permissionGranted
+                                && settingsListed == permissionGranted;
+                if (stateMatches && listMatches) break;
+
+                if (attempt < 3) Thread.sleep(180L);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 break;
             } catch (RuntimeException exception) {
-                Log.e(TAG, "Could not update QazTerLauncher component state", exception);
+                Log.e(TAG, "Could not swap QazTer/Settings Launcher aliases", exception);
                 break;
             }
         }
 
-        boolean stateMatches = confirmedState == desiredState;
-        boolean launcherIndexMatches = launcherListsAlias == expectedVisible;
+        boolean stateMatches =
+                qazterState == qazterDesiredState
+                        && settingsState == settingsDesiredState;
+        boolean listMatches =
+                qazterListed == !permissionGranted
+                        && settingsListed == permissionGranted;
 
-        // Android 15 fallback: once QazTer Accessibility is fully enabled,
-        // always offer a genuine shortcut to this device's Settings app.
-        // Some launchers keep an already-pinned QazTer icon even after the
-        // disabled alias disappears from LauncherApps, so launcherListsAlias
-        // alone cannot detect every stale Home Screen icon.
-        // Android requires the Launcher to confirm pinning; an app cannot
-        // silently rename an existing pinned app icon.
-        if (permissionGranted && Build.VERSION.SDK_INT >= 35) {
-            SettingsLauncherShortcut.requestPin(context);
-        }
-
-        if (!stateMatches || !launcherIndexMatches) {
+        if (!stateMatches || !listMatches) {
             Log.w(TAG,
-                    "Launcher visibility mismatch: accessibilityGranted="
+                    "Launcher alias swap mismatch: accessibilityGranted="
                             + permissionGranted
-                            + ", expectedVisible=" + expectedVisible
-                            + ", componentState=" + confirmedState
-                            + ", launcherListsAlias=" + launcherListsAlias);
+                            + ", qazterState=" + qazterState
+                            + ", settingsState=" + settingsState
+                            + ", qazterListed=" + qazterListed
+                            + ", settingsListed=" + settingsListed);
         } else {
             Log.i(TAG,
-                    "Launcher visibility synchronized: accessibilityGranted="
+                    "Launcher alias swap complete: accessibilityGranted="
                             + permissionGranted
-                            + ", launcherVisible=" + expectedVisible);
+                            + ", visibleEntry="
+                            + (permissionGranted ? "Settings" : "QazTer"));
         }
     }
 
-    /**
-     * Verify the actual launchable-activity list, not only the requested
-     * component override. This distinguishes a PackageManager state change
-     * from a stale/pinned shortcut kept by a third-party Home application.
-     */
+    private static void applyComponentState(
+            PackageManager manager,
+            ComponentName component,
+            int desiredState,
+            int flags) {
+        if (manager.getComponentEnabledSetting(component) == desiredState) return;
+        try {
+            manager.setComponentEnabledSetting(component, desiredState, flags);
+        } catch (IllegalArgumentException unsupportedFlagCombination) {
+            // OEM fallback: retry without SYNCHRONOUS if the flag pair is rejected.
+            manager.setComponentEnabledSetting(
+                    component, desiredState, PackageManager.DONT_KILL_APP);
+        }
+    }
+
+    /** Confirm the component is actually visible as a Launcher activity. */
     private static boolean isLauncherAliasListed(
             Context context, ComponentName expectedAlias) {
         LauncherApps launcherApps =
