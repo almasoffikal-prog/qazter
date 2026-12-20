@@ -156,7 +156,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             }
         }
 
+        // Both regions are needed: the first skips touch exploration, while
+        // the second lets normal launcher gestures reach the app unchanged.
         setTouchExplorationPassthroughRegion(Display.DEFAULT_DISPLAY, passthrough);
+        setGestureDetectionPassthroughRegion(Display.DEFAULT_DISPLAY, passthrough);
     }
 
     private void collectInteractiveBounds(
@@ -515,12 +518,45 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         return false;
     }
 
+    /**
+     * Only small, real controls are excluded from the gesture surface.
+     *
+     * The old test treated ANY focusable node as interactive. Many launchers
+     * expose their full-screen root/container as focusable; that made the
+     * entire wallpaper a passthrough area, so the circle recognizer never
+     * received ACTION_DOWN. It also failed to reliably isolate popup actions.
+     */
     private boolean isInteractiveNode(AccessibilityNodeInfo node) {
-        return node.isClickable()
+        if (node == null || !node.isVisibleToUser() || !node.isEnabled()) {
+            return false;
+        }
+
+        Rect bounds = new Rect();
+        node.getBoundsInScreen(bounds);
+        if (bounds.isEmpty()) return false;
+
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int maxControlWidth = Math.round(screenWidth * 0.90f);
+        int maxControlHeight = Math.round(180f * density);
+
+        // Exclude full-screen and tall container nodes. Their descendants
+        // still get checked, so individual buttons inside them are preserved.
+        if (bounds.width() > maxControlWidth || bounds.height() > maxControlHeight) {
+            return false;
+        }
+
+        boolean hasDirectAction = node.isClickable()
                 || node.isLongClickable()
-                || node.isFocusable()
                 || node.isCheckable()
                 || node.isEditable();
+
+        // Some launcher popup buttons (for example, the small app-info action)
+        // are focusable but aren't marked clickable by the accessibility tree.
+        boolean isSmallFocusableControl = node.isFocusable()
+                && bounds.width() <= Math.round(180f * density)
+                && bounds.height() <= Math.round(180f * density);
+
+        return hasDirectAction || isSmallFocusableControl;
     }
 
     private void requestDelegatingSafely() {
