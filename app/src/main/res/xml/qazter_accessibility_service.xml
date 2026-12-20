@@ -5,4 +5,5 @@
     android:notificationTimeout="50"
     android:canRetrieveWindowContent="true"
     android:canRequestTouchExplorationMode="false"
+    android:canPerformGestures="true"
     android:accessibilityFlags="flagRetrieveInteractiveWindows" />
