@@ -9,6 +9,7 @@ on:
       - "VERSIONING.md"
       - "CHANGELOG.md"
       - "qazterm.html"
+      - "qazter_logo.webp"
       - "логатип qazter.jpg"
       - "build.gradle.kts"
       - "settings.gradle.kts"
