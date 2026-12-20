@@ -6,6 +6,7 @@ import android.app.DownloadManager;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -391,6 +392,29 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public void closeApp() {
             runOnUiThread(MainActivity.this::finish);
+        }
+
+        /**
+         * Ask Android itself whether the ONAY package is installed.
+         * Package visibility is granted explicitly in AndroidManifest.xml.
+         */
+        @JavascriptInterface
+        public String getOnayInstallState() {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    getPackageManager().getPackageInfo(
+                            "kz.onay",
+                            PackageManager.PackageInfoFlags.of(0)
+                    );
+                } else {
+                    getPackageManager().getPackageInfo("kz.onay", 0);
+                }
+                return "installed";
+            } catch (PackageManager.NameNotFoundException exception) {
+                return "not_installed";
+            } catch (Exception exception) {
+                return "unknown";
+            }
         }
     }
 
