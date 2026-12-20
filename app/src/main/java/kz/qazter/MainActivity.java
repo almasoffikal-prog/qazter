@@ -5,6 +5,18 @@ import android.app.Activity;
 import android.app.DownloadManager;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
+import android.content.ClipData;
+import android.content.pm.PackageInfo;
+import android.content.pm.Signature;
+import android.database.Cursor;
+import android.os.ParcelFileDescriptor;
+import org.json.JSONObject;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.security.MessageDigest;
+import java.util.HashSet;
+import java.util.Set;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -37,6 +49,18 @@ public final class MainActivity extends Activity {
     private TextView serviceStatus;
     private Button widgetButton;
     private boolean terminalVisible;
+
+    private static final int REQUEST_INSTALL_PACKAGE = 7401;
+    private static final int REQUEST_UNINSTALL_PACKAGE = 7402;
+    private static final int REQUEST_UNKNOWN_SOURCES = 7403;
+    private static final String APK_MIME_TYPE = "application/vnd.android.package-archive";
+
+    private volatile long nativeDownloadId = -1L;
+    private volatile String nativeDownloadState;
+    private String nativePackageName = "kz.onay";
+    private String pendingUninstallPackage;
+    private String pendingInstallPackage;
+    private Uri pendingInstallUri;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -388,6 +412,271 @@ public final class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+
+    private int packageInfoFlags() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? PackageManager.GET_SIGNING_CERTIFICATES
+                : PackageManager.GET_SIGNATURES;
+    }
+
+    private PackageInfo getInstalledPackageInfo(String packageName)
+            throws PackageManager.NameNotFoundException {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return getPackageManager().getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(packageInfoFlags())
+            );
+        }
+        return getPackageManager().getPackageInfo(packageName, packageInfoFlags());
+    }
+
+    private PackageInfo getArchivePackageInfo(String apkPath) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return getPackageManager().getPackageArchiveInfo(
+                    apkPath,
+                    PackageManager.PackageInfoFlags.of(packageInfoFlags())
+            );
+        }
+        return getPackageManager().getPackageArchiveInfo(apkPath, packageInfoFlags());
+    }
+
+    private Set<String> certificateDigests(PackageInfo info, boolean includeHistory)
+            throws Exception {
+        Signature[] signatures = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && info.signingInfo != null) {
+            if (includeHistory && !info.signingInfo.hasMultipleSigners()) {
+                signatures = info.signingInfo.getSigningCertificateHistory();
+            } else {
+                signatures = info.signingInfo.getApkContentsSigners();
+            }
+        } else if (info.signatures != null) {
+            signatures = info.signatures;
+        }
+
+        Set<String> digests = new HashSet<>();
+        if (signatures == null) return digests;
+
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        for (Signature signature : signatures) {
+            byte[] bytes = digest.digest(signature.toByteArray());
+            StringBuilder hex = new StringBuilder(bytes.length * 2);
+            for (byte value : bytes) {
+                hex.append(String.format(java.util.Locale.ROOT, "%02X", value));
+            }
+            digests.add(hex.toString());
+        }
+        return digests;
+    }
+
+    private boolean hasCompatibleSigningCertificate(PackageInfo installed, PackageInfo candidate)
+            throws Exception {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                && installed.signingInfo != null && candidate.signingInfo != null) {
+            if (installed.signingInfo.hasMultipleSigners()
+                    || candidate.signingInfo.hasMultipleSigners()) {
+                return certificateDigests(installed, false)
+                        .equals(certificateDigests(candidate, false));
+            }
+            Set<String> installedCurrent = certificateDigests(installed, false);
+            Set<String> candidateHistory = certificateDigests(candidate, true);
+            return !installedCurrent.isEmpty()
+                    && candidateHistory.containsAll(installedCurrent);
+        }
+        return certificateDigests(installed, false)
+                .equals(certificateDigests(candidate, false));
+    }
+
+    private boolean isPackageInstalled(String packageName) {
+        try {
+            getInstalledPackageInfo(packageName);
+            return true;
+        } catch (PackageManager.NameNotFoundException exception) {
+            return false;
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    private File copyDownloadedApkToCache(long downloadId) throws Exception {
+        DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        if (manager == null) throw new IllegalStateException("DownloadManager қолжетімсіз.");
+        ParcelFileDescriptor descriptor = manager.openDownloadedFile(downloadId);
+        if (descriptor == null) throw new IllegalStateException("Жүктелген APK файлы ашылмады.");
+
+        File apkFile = new File(getCacheDir(), "qazter-install-" + downloadId + ".apk");
+        try (FileInputStream input = new FileInputStream(descriptor.getFileDescriptor());
+             FileOutputStream output = new FileOutputStream(apkFile)) {
+            byte[] buffer = new byte[16 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+            }
+            output.flush();
+        } finally {
+            descriptor.close();
+        }
+        if (!apkFile.isFile() || apkFile.length() == 0) {
+            throw new IllegalStateException("Жүктелген APK бос немесе оқылмайды.");
+        }
+        return apkFile;
+    }
+
+    private String appDownloadStateJson(
+            String status, long downloaded, long total, String message) {
+        JSONObject result = new JSONObject();
+        try {
+            result.put("status", status);
+            result.put("downloaded", downloaded);
+            result.put("total", total);
+            if (message != null && !message.isEmpty()) result.put("message", message);
+        } catch (Exception ignored) {
+        }
+        return result.toString();
+    }
+
+    private String inspectCompletedApk(long downloadId, String expectedPackage) {
+        try {
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            if (manager == null) throw new IllegalStateException("DownloadManager қолжетімсіз.");
+            Uri downloadedUri = manager.getUriForDownloadedFile(downloadId);
+            if (downloadedUri == null) {
+                throw new IllegalStateException("Android жүктелген файлдың URI мекенжайын бермеді.");
+            }
+
+            File apkFile = copyDownloadedApkToCache(downloadId);
+            PackageInfo candidate = getArchivePackageInfo(apkFile.getAbsolutePath());
+            if (candidate == null || candidate.packageName == null) {
+                throw new IllegalStateException("APK ішінен пакет атауы оқылмады.");
+            }
+            if (!expectedPackage.equals(candidate.packageName)) {
+                throw new IllegalStateException(
+                        "APK пакет атауы сәйкес емес: " + candidate.packageName
+                );
+            }
+
+            PackageInfo installed = null;
+            try {
+                installed = getInstalledPackageInfo(candidate.packageName);
+            } catch (PackageManager.NameNotFoundException ignored) {
+                // Not installed: continue to Android's package installer.
+            }
+
+            if (installed != null) {
+                if (hasCompatibleSigningCertificate(installed, candidate)) {
+                    return "already_installed";
+                }
+
+                pendingUninstallPackage = candidate.packageName;
+                runOnUiThread(() -> openUninstallConfirmation(candidate.packageName));
+                return "uninstall_confirmation";
+            }
+
+            pendingInstallPackage = candidate.packageName;
+            pendingInstallUri = downloadedUri;
+            runOnUiThread(this::openInstallConfirmation);
+            return "installer_confirmation";
+        } catch (Exception exception) {
+            return "error";
+        }
+    }
+
+    private void openUninstallConfirmation(String packageName) {
+        try {
+            Intent intent = new Intent(
+                    Intent.ACTION_DELETE,
+                    Uri.parse("package:" + packageName)
+            );
+            startActivityForResult(intent, REQUEST_UNINSTALL_PACKAGE);
+        } catch (Exception exception) {
+            nativeDownloadState = "error";
+            notifyInstallEvent("error", packageName);
+        }
+    }
+
+    private void openInstallConfirmation() {
+        try {
+            if (pendingInstallUri == null || pendingInstallPackage == null) {
+                nativeDownloadState = "error";
+                notifyInstallEvent("error", "kz.onay");
+                return;
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && !getPackageManager().canRequestPackageInstalls()) {
+                Intent settingsIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())
+                );
+                startActivityForResult(settingsIntent, REQUEST_UNKNOWN_SOURCES);
+                return;
+            }
+            launchPackageInstaller();
+        } catch (Exception exception) {
+            nativeDownloadState = "error";
+            notifyInstallEvent("error", pendingInstallPackage);
+        }
+    }
+
+    private void launchPackageInstaller() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+            intent.setDataAndType(pendingInstallUri, APK_MIME_TYPE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.setClipData(ClipData.newRawUri("QazTer APK", pendingInstallUri));
+            intent.putExtra(Intent.EXTRA_RETURN_RESULT, true);
+            startActivityForResult(intent, REQUEST_INSTALL_PACKAGE);
+        } catch (Exception exception) {
+            nativeDownloadState = "error";
+            notifyInstallEvent("error", pendingInstallPackage);
+        }
+    }
+
+    private void notifyInstallEvent(String event, String packageName) {
+        if (webView == null) return;
+        final String javascript =
+                "if(window.onQazterInstallEvent){window.onQazterInstallEvent("
+                        + JSONObject.quote(event) + ","
+                        + JSONObject.quote(packageName == null ? "" : packageName)
+                        + ");}";
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(javascript, null);
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == REQUEST_UNKNOWN_SOURCES) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && getPackageManager().canRequestPackageInstalls()) {
+                launchPackageInstaller();
+            } else {
+                nativeDownloadState = "permission_cancelled";
+                notifyInstallEvent("permission_cancelled", pendingInstallPackage);
+            }
+            return;
+        }
+
+        if (requestCode == REQUEST_UNINSTALL_PACKAGE) {
+            String packageName = pendingUninstallPackage;
+            pendingUninstallPackage = null;
+            boolean removed = packageName != null && !isPackageInstalled(packageName);
+            nativeDownloadState = removed ? "uninstalled" : "uninstall_cancelled";
+            notifyInstallEvent(removed ? "uninstalled" : "uninstall_cancelled", packageName);
+            return;
+        }
+
+        if (requestCode == REQUEST_INSTALL_PACKAGE) {
+            String packageName = pendingInstallPackage;
+            boolean installed = packageName != null && isPackageInstalled(packageName);
+            nativeDownloadState = installed ? "installed" : "install_cancelled";
+            notifyInstallEvent(installed ? "installed" : "install_cancelled", packageName);
+            pendingInstallPackage = null;
+            pendingInstallUri = null;
+        }
+    }
+
     private final class NativeBridge {
         @JavascriptInterface
         public void closeApp() {
@@ -398,6 +687,113 @@ public final class MainActivity extends Activity {
          * Ask Android itself whether the ONAY package is installed.
          * Package visibility is granted explicitly in AndroidManifest.xml.
          */
+        @JavascriptInterface
+        public String startOnayDownload(String url, String fileName, String expectedPackage) {
+            try {
+                Uri uri = Uri.parse(url);
+                if (!"https".equalsIgnoreCase(uri.getScheme())) {
+                    return appDownloadStateJson("error", 0, 0, "APK тек HTTPS арқылы жүктелуі керек.");
+                }
+
+                DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                if (manager == null) {
+                    return appDownloadStateJson("error", 0, 0, "Android DownloadManager қолжетімсіз.");
+                }
+
+                String safeName = fileName == null ? "QazTer.apk"
+                        : fileName.replace("/", "_").replace("\\", "_");
+                DownloadManager.Request request = new DownloadManager.Request(uri);
+                request.setTitle(safeName);
+                request.setDescription("QazTer қолданбасын жүктеу");
+                request.setMimeType(APK_MIME_TYPE);
+                request.setNotificationVisibility(
+                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                );
+                request.setAllowedOverMetered(true);
+                request.setAllowedOverRoaming(false);
+                request.setDestinationInExternalPublicDir(
+                        Environment.DIRECTORY_DOWNLOADS, safeName
+                );
+
+                long id = manager.enqueue(request);
+                nativeDownloadId = id;
+                nativePackageName = expectedPackage == null || expectedPackage.trim().isEmpty()
+                        ? "kz.onay" : expectedPackage.trim();
+                nativeDownloadState = null;
+                return appDownloadStateJson("started", 0, -1, "");
+            } catch (Exception exception) {
+                return appDownloadStateJson(
+                        "error", 0, 0,
+                        exception.getMessage() == null ? "Жүктеуді бастау мүмкін болмады."
+                                : exception.getMessage()
+                );
+            }
+        }
+
+        @JavascriptInterface
+        public String getOnayDownloadState(long downloadId) {
+            if (downloadId != nativeDownloadId) {
+                return appDownloadStateJson("error", 0, 0, "Жүктеу идентификаторы сәйкес емес.");
+            }
+
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            if (manager == null) {
+                return appDownloadStateJson("error", 0, 0, "DownloadManager қолжетімсіз.");
+            }
+
+            DownloadManager.Query query = new DownloadManager.Query().setFilterById(downloadId);
+            try (Cursor cursor = manager.query(query)) {
+                if (cursor == null || !cursor.moveToFirst()) {
+                    return appDownloadStateJson("error", 0, 0, "Жүктеу Android тізімінен табылмады.");
+                }
+
+                long downloaded = cursor.getLong(
+                        cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                );
+                long total = cursor.getLong(
+                        cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                );
+                int status = cursor.getInt(
+                        cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                );
+
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    synchronized (MainActivity.this) {
+                        if (nativeDownloadState != null) {
+                            return appDownloadStateJson(nativeDownloadState, downloaded, total, "");
+                        }
+                        nativeDownloadState = "processing";
+                    }
+                    String result = inspectCompletedApk(downloadId, nativePackageName);
+                    synchronized (MainActivity.this) {
+                        nativeDownloadState = result;
+                    }
+                    return appDownloadStateJson(result, downloaded, total, "");
+                }
+
+                if (status == DownloadManager.STATUS_FAILED) {
+                    int reason = cursor.getInt(
+                            cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
+                    );
+                    nativeDownloadState = "download_failed";
+                    return appDownloadStateJson(
+                            "download_failed", downloaded, total,
+                            "Android жүктеу қатесі. Код: " + reason
+                    );
+                }
+
+                String state = status == DownloadManager.STATUS_RUNNING ? "running"
+                        : status == DownloadManager.STATUS_PAUSED ? "paused" : "pending";
+                return appDownloadStateJson(state, downloaded, total, "");
+            } catch (Exception exception) {
+                return appDownloadStateJson(
+                        "error", 0, 0,
+                        exception.getMessage() == null ? "Жүктеу күйін оқу мүмкін болмады."
+                                : exception.getMessage()
+                );
+            }
+        }
+
         @JavascriptInterface
         public String getOnayInstallState() {
             try {
