@@ -76,6 +76,22 @@ public final class MainActivity extends Activity {
         if (shouldOpenTerminal(intent)) {
             showTerminal();
         }
+        if (intent != null && "kz.qazter.action.INSTALL_STATE_CHANGED".equals(intent.getAction())) {
+            dispatchInstallStateToTerminal();
+        }
+    }
+
+    private void dispatchInstallStateToTerminal() {
+        if (webView == null) return;
+        android.content.SharedPreferences prefs = QazTerDownloadService.preferences(this);
+        String state = prefs.getString("status", "");
+        String message = prefs.getString("message", "");
+        String packageName = "kz.onay";
+        String event = state;
+        final String js = "if(window.onQazterInstallEvent){window.onQazterInstallEvent("
+                + JSONObject.quote(event) + "," + JSONObject.quote(packageName) + ","
+                + JSONObject.quote(message) + ");}";
+        webView.post(() -> webView.evaluateJavascript(js, null));
     }
 
     @Override
