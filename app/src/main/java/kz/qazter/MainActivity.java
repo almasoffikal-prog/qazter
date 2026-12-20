@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new NativeBridge(), "AndroidBridge");
         webView.setWebChromeClient(new WebChromeClient());
-        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType) ->
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
                 enqueueDownload(url, userAgent, contentDisposition, mimeType));
 
         webView.setWebViewClient(new WebViewClient() {
