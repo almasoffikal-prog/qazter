@@ -12,6 +12,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Path;
 import android.graphics.PointF;
 import android.graphics.Rect;
+import android.graphics.Region;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.Display;
@@ -99,11 +100,15 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                     : isDefaultHomeInForeground();
             updateTouchCaptureMode(homeForeground);
         } else if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-                && captureModeEnabled
-                && !isDefaultHomeInForeground()) {
-            // WINDOWS_CHANGED may be emitted by an overlay or a newly opened
-            // app. It may disable capture, but must never enable it by itself.
-            updateTouchCaptureMode(false);
+                || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            if (captureModeEnabled && !isDefaultHomeInForeground()) {
+                // A newly foregrounded app or system surface disables capture.
+                updateTouchCaptureMode(false);
+            } else if (captureModeEnabled) {
+                // Refresh clickable bounds when launcher menus, folders,
+                // widgets, or shortcut popups appear/disappear.
+                updateTouchExplorationPassthroughRegion();
+            }
         }
     }
 
@@ -125,6 +130,57 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             setServiceInfo(info);
         }
         captureModeEnabled = enable;
+        if (enable) {
+            updateTouchExplorationPassthroughRegion();
+        }
+    }
+
+    /**
+     * Exempts interactive launcher controls from touch exploration. The
+     * service can then recognize circles on empty wallpaper while normal
+     * taps, long-presses and popup-menu actions go straight to the launcher.
+     */
+    private void updateTouchExplorationPassthroughRegion() {
+        if (Build.VERSION.SDK_INT < 30 || !captureModeEnabled) return;
+
+        Region passthrough = new Region();
+        List<AccessibilityWindowInfo> windows = getWindows();
+        for (AccessibilityWindowInfo window : windows) {
+            if (window == null) continue;
+            AccessibilityNodeInfo root = window.getRoot();
+            if (root == null) continue;
+            try {
+                collectInteractiveBounds(root, passthrough, 0);
+            } finally {
+                root.recycle();
+            }
+        }
+
+        setTouchExplorationPassthroughRegion(Display.DEFAULT_DISPLAY, passthrough);
+    }
+
+    private void collectInteractiveBounds(
+            AccessibilityNodeInfo node, Region region, int depth) {
+        if (node == null || depth > 14 || !node.isVisibleToUser()) return;
+
+        if (node.isClickable() || node.isLongClickable()) {
+            Rect bounds = new Rect();
+            node.getBoundsInScreen(bounds);
+            if (!bounds.isEmpty()) {
+                region.op(bounds, Region.Op.UNION);
+            }
+        }
+
+        int childCount = Math.min(node.getChildCount(), 80);
+        for (int i = 0; i < childCount; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try {
+                collectInteractiveBounds(child, region, depth + 1);
+            } finally {
+                child.recycle();
+            }
+        }
     }
 
     @Override
@@ -181,6 +237,15 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         }
 
         if (action == MotionEvent.ACTION_MOVE) {
+            // If a circle started on wallpaper but the finger enters an
+            // interactive control, stop recognizing it and hand the full
+            // interaction to Android immediately.
+            if (isClickableHomeTargetAt(event.getX(), event.getY())) {
+                trackingHomeGesture = false;
+                points.clear();
+                requestDelegatingSafely();
+                return;
+            }
             addPoint(event.getX(), event.getY());
             return;
         }
