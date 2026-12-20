@@ -570,7 +570,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 if(!pickerDragActive||!(overlayView instanceof WebView)||windowParams==null||windowManager==null)return;
                 android.util.DisplayMetrics m=getResources().getDisplayMetrics();
                 int cx=Math.round((float)screenX*m.density-pickerDragOffsetX);
-                int cy=Math.round((float)screenY*m.density-pickerOffsetY);
+                int cy=Math.round((float)screenY*m.density-pickerDragOffsetY);
                 int nx=Math.max(0,Math.min(m.widthPixels-windowParams.width,cx-windowParams.width/2));
                 int ny=Math.max(0,Math.min(m.heightPixels-windowParams.height,cy-windowParams.height/2));
                 if(nx==windowParams.x&&ny==windowParams.y)return;
