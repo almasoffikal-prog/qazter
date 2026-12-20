@@ -2,7 +2,7 @@
 <html lang="kk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>QAZTERM Terminal</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-family:Arial,sans-serif;touch-action:none}
-#screen{position:relative;width:100%;height:100dvh;overflow:hidden;background:#c8ae7d}#wallpaper{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;user-select:none}
+#screen{position:relative;width:100%;height:100vh;height:100dvh;min-height:100%;overflow:hidden;background:#c8ae7d;touch-action:none;user-select:none;-webkit-user-select:none}#wallpaper{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;user-select:none}
 #search{position:absolute;left:2%;top:52.2%;width:96%;height:7.2%;border:0;border-radius:60px;background:transparent;z-index:2}#search input{width:100%;height:100%;border:0;outline:0;background:transparent;color:transparent;padding:0 30px;font-size:18px}
 #app1,#app2,#app3,#app4{position:absolute;top:65.5%;height:13%;width:24%;z-index:2;background:transparent;border:0}#app1{left:1%}#app2{left:25%}#app3{left:49%}#app4{left:73%}
 #dock1,#dock2,#dock3,#dock4{position:absolute;top:85%;height:11%;width:23%;z-index:2;background:transparent;border:0}#dock1{left:1%}#dock2{left:25%}#dock3{left:49%}#dock4{left:73%}
@@ -273,9 +273,23 @@ const terminal=document.getElementById('terminal'),input=document.getElementById
 // Сервер дайын болғанда осы мекенжайды өз Repository API мекенжайына ауыстырыңыз.
 const REPOSITORY_URL='https://qazterm-app-store.jjjjjjjjjjjjjjae.workers.dev/api';
 const ONAY_PLAY_URL='https://play.google.com/store/apps/details?id=kz.onay&hl=kk&gl=KZ';
-let points=[],drawing=false,appsCache=null,lastFoundApp=null;
-function openTerminal(){terminal.classList.add('open');setTimeout(()=>input.focus(),100)}
-function closeTerminal(){terminal.classList.remove('open');input.blur();points=[]}
+let points=[],drawing=false,appsCache=null,lastFoundApp=null,activePointerId=null,gestureStartedAt=0;
+function setNativeTerminalState(open){
+ try{if(window.AndroidBridge&&typeof AndroidBridge.setTerminalOpen==='function')AndroidBridge.setTerminalOpen(open)}catch(_e){}
+}
+function openTerminal(){
+ if(terminal.classList.contains('open'))return;
+ cancelCircleGesture();
+ terminal.classList.add('open');
+ setNativeTerminalState(true);
+ setTimeout(()=>input.focus(),100);
+}
+function closeTerminal(){
+ terminal.classList.remove('open');
+ input.blur();
+ cancelCircleGesture();
+ setNativeTerminalState(false);
+}
 document.getElementById('close').addEventListener('click',closeTerminal);
 function print(text,cls='line'){const d=document.createElement('div');d.className=cls;d.textContent=text;output.appendChild(d);output.scrollTop=output.scrollHeight}
 function normalize(s){return String(s||'').toLocaleLowerCase('kk-KZ').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]/gu,'')}
@@ -391,10 +405,130 @@ async function runCommand(raw){
 }
 document.getElementById('commandForm').addEventListener('submit',e=>{e.preventDefault();runCommand(input.value)});
 input.addEventListener('keydown',e=>{if(e.key==='Escape')closeTerminal()});
-document.getElementById('search').addEventListener('submit',e=>{e.preventDefault();const q=document.getElementById('q').value.trim();if(q)window.open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank')});
-function circleGesture(pts){if(pts.length<18)return false;let cx=0,cy=0;for(const p of pts){cx+=p.x;cy+=p.y}cx/=pts.length;cy/=pts.length;const angles=pts.map(p=>Math.atan2(p.y-cy,p.x-cx));let total=0;for(let i=1;i<angles.length;i++){let d=angles[i]-angles[i-1];while(d>Math.PI)d-=2*Math.PI;while(d< -Math.PI)d+=2*Math.PI;total+=d}const radii=pts.map(p=>Math.hypot(p.x-cx,p.y-cy)),avg=radii.reduce((a,b)=>a+b,0)/radii.length,min=Math.min(...radii),max=Math.max(...radii);return total>Math.PI*1.55&&total<Math.PI*3.3&&min>0&&max/Math.max(avg,1)<2.7&&avg>35}
-screen.addEventListener('pointerdown',e=>{if(terminal.classList.contains('open')||e.target.closest('button,form'))return;drawing=true;points=[{x:e.clientX,y:e.clientY}];try{screen.setPointerCapture(e.pointerId)}catch(_e){}});
-screen.addEventListener('pointermove',e=>{if(!drawing)return;points.push({x:e.clientX,y:e.clientY});if(points.length>300)points.shift()});
-function finishGesture(){if(!drawing)return;drawing=false;if(circleGesture(points))openTerminal();points=[]}
-screen.addEventListener('pointerup',finishGesture);screen.addEventListener('pointercancel',finishGesture);
+document.getElementById('search').addEventListener('submit',e=>{
+ e.preventDefault();
+ const q=document.getElementById('q').value.trim();
+ if(!q)return;
+ try{
+  if(window.AndroidBridge&&typeof AndroidBridge.openSearch==='function')AndroidBridge.openSearch(q);
+  else window.open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank');
+ }catch(_e){window.open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank')}
+});
+const gestureIgnoreSelector='button,form,input,a,select,textarea,[contenteditable="true"],[data-no-gesture]';
+function addGesturePoint(event){
+ const point={x:event.clientX,y:event.clientY};
+ if(points.length){
+  const prev=points[points.length-1];
+  const dx=point.x-prev.x,dy=point.y-prev.y;
+  if(dx*dx+dy*dy<2.25)return;
+ }
+ points.push(point);
+ if(points.length>480){
+  const keep=[points[0]];
+  for(let i=2;i<points.length-1;i+=2)keep.push(points[i]);
+  keep.push(points[points.length-1]);
+  points=keep;
+ }
+}
+function cancelCircleGesture(){
+ drawing=false;
+ points=[];
+ activePointerId=null;
+ gestureStartedAt=0;
+}
+function circleGesture(pts){
+ if(pts.length<20)return false;
+ let cx=0,cy=0,minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,pathLength=0;
+ for(let i=0;i<pts.length;i++){
+  const p=pts[i];cx+=p.x;cy+=p.y;
+  minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);
+  minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y);
+  if(i){const prev=pts[i-1];pathLength+=Math.hypot(p.x-prev.x,p.y-prev.y)}
+ }
+ cx/=pts.length;cy/=pts.length;
+ let totalRotation=0;
+ let previousAngle=Math.atan2(pts[0].y-cy,pts[0].x-cx);
+ const radii=[];
+ for(let i=0;i<pts.length;i++){
+  const p=pts[i],radius=Math.hypot(p.x-cx,p.y-cy);
+  radii.push(radius);
+  if(i){
+   const angle=Math.atan2(p.y-cy,p.x-cx);
+   let delta=angle-previousAngle;
+   while(delta>Math.PI)delta-=Math.PI*2;
+   while(delta< -Math.PI)delta+=Math.PI*2;
+   totalRotation+=delta;
+   previousAngle=angle;
+  }
+ }
+ const avgRadius=radii.reduce((sum,value)=>sum+value,0)/radii.length;
+ const minRadius=Math.min(...radii),maxRadius=Math.max(...radii);
+ const first=pts[0],last=pts[pts.length-1];
+ const closure=Math.hypot(last.x-first.x,last.y-first.y);
+ const viewport=Math.max(1,Math.min(screen.clientWidth,screen.clientHeight));
+ const minRadiusAllowed=Math.max(22,viewport*0.045);
+ const pathRatio=pathLength/Math.max(avgRadius,1);
+ const width=maxX-minX,height=maxY-minY;
+ const ellipseRatio=Math.max(width,height)/Math.max(1,Math.min(width,height));
+ return totalRotation>Math.PI*1.62
+  &&totalRotation<Math.PI*2.55
+  &&avgRadius>=minRadiusAllowed
+  &&avgRadius<=viewport*0.36
+  &&minRadius>avgRadius*0.35
+  &&maxRadius/Math.max(avgRadius,1)<2.15
+  &&ellipseRatio<2.1
+  &&closure<avgRadius*0.62
+  &&pathRatio>4.2
+  &&pathRatio<9.2;
+}
+const launcherApps={
+ app1:'galaxy_store',app2:'gallery',app3:'play_store',app4:'google',
+ dock1:'phone',dock2:'messages',dock3:'browser',dock4:'camera'
+};
+Object.entries(launcherApps).forEach(([id,appId])=>{
+ const button=document.getElementById(id);
+ if(button)button.addEventListener('click',()=>{
+  try{if(window.AndroidBridge&&typeof AndroidBridge.launchApp==='function')AndroidBridge.launchApp(appId)}catch(_e){}
+ });
+});
+screen.addEventListener('pointerdown',event=>{
+ if(terminal.classList.contains('open'))return;
+ if(!event.isPrimary){
+  if(drawing)cancelCircleGesture();
+  return;
+ }
+ if(event.button!==undefined&&event.button!==0)return;
+ if(event.target&&event.target.closest&&event.target.closest(gestureIgnoreSelector))return;
+ cancelCircleGesture();
+ drawing=true;
+ activePointerId=event.pointerId;
+ gestureStartedAt=performance.now();
+ addGesturePoint(event);
+ try{screen.setPointerCapture(event.pointerId)}catch(_e){}
+ event.preventDefault();
+},{passive:false});
+screen.addEventListener('pointermove',event=>{
+ if(!drawing||event.pointerId!==activePointerId)return;
+ let samples=[event];
+ try{if(typeof event.getCoalescedEvents==='function'){const coalesced=event.getCoalescedEvents();if(coalesced&&coalesced.length)samples=coalesced}}catch(_e){}
+ samples.forEach(addGesturePoint);
+ event.preventDefault();
+},{passive:false});
+screen.addEventListener('pointerup',event=>{
+ if(!drawing||event.pointerId!==activePointerId)return;
+ addGesturePoint(event);
+ const duration=performance.now()-gestureStartedAt;
+ const recognized=duration>=140&&duration<=5000&&circleGesture(points);
+ cancelCircleGesture();
+ if(recognized)openTerminal();
+ event.preventDefault();
+},{passive:false});
+screen.addEventListener('pointercancel',event=>{
+ if(drawing&&event.pointerId===activePointerId)cancelCircleGesture();
+});
+screen.addEventListener('lostpointercapture',event=>{
+ if(drawing&&event.pointerId===activePointerId)cancelCircleGesture();
+});
+window.addEventListener('blur',cancelCircleGesture);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelCircleGesture()});
 </script></body></html>
