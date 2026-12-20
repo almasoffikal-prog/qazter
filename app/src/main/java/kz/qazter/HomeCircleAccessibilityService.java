@@ -400,9 +400,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private Point getRealScreenSize() {
         Point size = new Point();
         try {
-            Display display = windowManager != null
-                    ? windowManager.getDefaultDisplay()
-                    : getWindowManager().getDefaultDisplay();
+            WindowManager manager = windowManager != null
+                    ? windowManager
+                    : (WindowManager) getSystemService(WINDOW_SERVICE);
+            Display display = manager.getDefaultDisplay();
             display.getRealSize(size);
         } catch (RuntimeException ignored) {
             size.x = getResources().getDisplayMetrics().widthPixels;
