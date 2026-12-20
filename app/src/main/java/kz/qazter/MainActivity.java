@@ -3,11 +3,13 @@ package kz.qazter;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -32,6 +34,7 @@ public final class MainActivity extends Activity {
 
     private WebView webView;
     private TextView serviceStatus;
+    private Button widgetButton;
     private boolean terminalVisible;
 
     @Override
@@ -105,6 +108,11 @@ public final class MainActivity extends Activity {
         description.setPadding(0, dp(24), 0, dp(24));
         root.addView(description, matchWrap());
 
+        widgetButton = new Button(this);
+        widgetButton.setText("Home Screen-ге QazTer сағатын қосу");
+        widgetButton.setOnClickListener(v -> requestClockWidget());
+        root.addView(widgetButton, matchWrap());
+
         serviceStatus = new TextView(this);
         serviceStatus.setTextColor(Color.rgb(160, 255, 190));
         serviceStatus.setTextSize(15);
@@ -139,6 +147,56 @@ public final class MainActivity extends Activity {
             serviceStatus.setText("QazTer сағаты қосылған.");
         } else {
             serviceStatus.setText("QazTer сағаты әлі қосылмаған.");
+        }
+        if (widgetButton != null) {
+            AppWidgetManager manager = AppWidgetManager.getInstance(this);
+            ComponentName provider = new ComponentName(
+                    this, QazTerClockWidgetProvider.class
+            );
+            boolean installed = manager.getAppWidgetIds(provider).length > 0;
+            widgetButton.setText(installed
+                    ? "QazTer сағаты Home Screen-де орнатылған"
+                    : "Home Screen-ге QazTer сағатын қосу");
+            widgetButton.setEnabled(!installed);
+        }
+    }
+
+    private void requestClockWidget() {
+        AppWidgetManager manager = AppWidgetManager.getInstance(this);
+        ComponentName provider = new ComponentName(
+                this, QazTerClockWidgetProvider.class
+        );
+
+        if (manager.getAppWidgetIds(provider).length > 0) {
+            Toast.makeText(this, "QazTer сағаты Home Screen-де орнатылған.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && manager.isRequestPinAppWidgetSupported()) {
+            try {
+                boolean requested = manager.requestPinAppWidget(provider, null, null);
+                Toast.makeText(
+                        this,
+                        requested
+                                ? "Сағатты Home Screen-нің бірінші бетіне орналастыруды растаңыз."
+                                : "Launcher виджетті қосуды қабылдамады. Home Screen ішіндегі Виджеттер бөлімінен QazTer Clock қосыңыз.",
+                        Toast.LENGTH_LONG
+                ).show();
+            } catch (RuntimeException exception) {
+                Toast.makeText(
+                        this,
+                        "Виджетті қосу мүмкін болмады. Home Screen ішіндегі Виджеттер бөлімінен QazTer Clock таңдаңыз.",
+                        Toast.LENGTH_LONG
+                ).show();
+            }
+        } else {
+            Toast.makeText(
+                    this,
+                    "Home Screen-ді ұзақ басыңыз → Виджеттер → QazTer Clock.",
+                    Toast.LENGTH_LONG
+            ).show();
         }
     }
 
