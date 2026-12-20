@@ -795,7 +795,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 if (Math.hypot(dx, dy) > dp(5)) moved = true;
 
                 if (moved) {
-                    android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+                    android.util.DisplayMetrics metrics = getRealScreenMetrics();
                     int maxX = Math.max(0, metrics.widthPixels - windowParams.width);
                     int maxY = Math.max(0, metrics.heightPixels - windowParams.height);
                     windowParams.x = Math.max(0,
