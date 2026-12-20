@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private static final String KEY_INSTALL_NAME = "pending_install_name";
     private static final String KEY_WAITING_INSTALL_ACCESS = "waiting_install_access";
     private static final String KEY_WAITING_UNINSTALL = "waiting_onay_uninstall";
+    private static final String KEY_INSTALL_FILE_READY = "onay_install_file_ready";
     private static final int ONAY_UNINSTALL_REQUEST = 7406;
     private static final String APK_MIME = "application/vnd.android.package-archive";
     private static final String ONAY_PACKAGE_NAME = "kz.onay.demo";
@@ -656,7 +657,8 @@ public final class MainActivity extends Activity {
 
         android.content.SharedPreferences prefs =
                 getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE);
-        prefs.edit().putString(KEY_INSTALL_URL, url)
+        prefs.edit().putBoolean(KEY_INSTALL_FILE_READY, false)
+                .putString(KEY_INSTALL_URL, url)
                 .putString(KEY_INSTALL_NAME, filename == null ? "ONAY.apk" : filename)
                 .apply();
 
@@ -673,7 +675,8 @@ public final class MainActivity extends Activity {
             return;
         }
         if (installedState == ONAY_INSTALLED_UNTRUSTED) {
-            prefs.edit().putBoolean(KEY_WAITING_UNINSTALL, true).apply();
+            prefs.edit().putBoolean(KEY_WAITING_UNINSTALL, true)
+                    .putBoolean(KEY_INSTALL_FILE_READY, false).apply();
             setOnayDownloadState("uninstall_confirmation",
                     "Қолтаңба сәйкес емес. Ескі қолданбаны өшіруді растаңыз.");
             openOnayUninstallConfirmation();
@@ -769,9 +772,11 @@ public final class MainActivity extends Activity {
         // If a verified APK was already downloaded, continue from that file.
         android.content.SharedPreferences downloadPrefs =
                 QazTerAppDownloadService.preferences(this);
+        boolean hasVerifiedDownload = prefs.getBoolean(KEY_INSTALL_FILE_READY, false);
         String path = downloadPrefs.getString("file_path", "");
         java.io.File downloaded = path.isEmpty() ? null : new java.io.File(path);
-        if (downloaded != null && downloaded.isFile()) {
+        if (hasVerifiedDownload && downloaded != null && downloaded.isFile()) {
+            prefs.edit().putBoolean(KEY_INSTALL_FILE_READY, false).apply();
             setOnayDownloadState("uninstalled", "");
             processDownloadedOnayApk(downloaded);
             return;
@@ -807,8 +812,9 @@ public final class MainActivity extends Activity {
             return;
         }
         if (installedState == ONAY_INSTALLED_UNTRUSTED) {
-            getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE)
-                    .edit().putBoolean(KEY_WAITING_UNINSTALL, true).apply();
+            getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE).edit()
+                    .putBoolean(KEY_WAITING_UNINSTALL, true)
+                    .putBoolean(KEY_INSTALL_FILE_READY, true).apply();
             setOnayDownloadState("uninstall_confirmation",
                     "Пакет атауы сәйкес, бірақ қолтаңбасы басқа. Өшіруді растаңыз.");
             openOnayUninstallConfirmation();
