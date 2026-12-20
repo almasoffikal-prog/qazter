@@ -31,7 +31,7 @@ public final class QazTerDownloadService extends Service {
     private long activeId;
 
     public static SharedPreferences preferences(android.content.Context context) {
-        return context.getSharedPreferences(PREFS, MODE_PRIVATE);
+        return context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
     }
 
     public static void saveState(android.content.Context context, long id, String status,
