@@ -3,7 +3,7 @@ package kz.qazter;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.PendingIntent;
-import android.app.PackageInstaller;
+import android.content.pm.PackageInstaller;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.pm.PackageInfo;
@@ -27,7 +27,6 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.JavascriptInterface;
-import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -284,8 +283,6 @@ public final class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new NativeBridge(), "AndroidBridge");
         webView.setWebChromeClient(new WebChromeClient());
-        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
-                enqueueDownload(url, userAgent, contentDisposition, mimeType));
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -351,55 +348,6 @@ public final class MainActivity extends Activity {
                 "  }, true);" +
                 "})();";
         webView.evaluateJavascript(script, null);
-    }
-
-    private void enqueueDownload(
-            String url,
-            String userAgent,
-            String contentDisposition,
-            String mimeType) {
-        try {
-            Uri uri = Uri.parse(url);
-            String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
-
-            DownloadManager.Request request = new DownloadManager.Request(uri);
-            request.setTitle(fileName);
-            request.setDescription("QazTer қоймасынан жүктеу");
-            request.setMimeType(
-                    mimeType == null
-                            ? "application/vnd.android.package-archive"
-                            : mimeType
-            );
-            request.setNotificationVisibility(
-                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-            );
-            request.setAllowedOverMetered(true);
-            request.setAllowedOverRoaming(false);
-            request.setDestinationInExternalPublicDir(
-                    Environment.DIRECTORY_DOWNLOADS,
-                    fileName
-            );
-
-            if (userAgent != null && !userAgent.isEmpty()) {
-                request.addRequestHeader("User-Agent", userAgent);
-            }
-
-            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            if (manager == null) {
-                openExternalLink(uri);
-                return;
-            }
-
-            manager.enqueue(request);
-            Toast.makeText(this, fileName + " жүктелуі басталды",
-                    Toast.LENGTH_LONG).show();
-        } catch (Exception exception) {
-            Toast.makeText(
-                    this,
-                    "Жүктеуді бастау мүмкін болмады: " + exception.getMessage(),
-                    Toast.LENGTH_LONG
-            ).show();
-        }
     }
 
     private void openExternalLink(Uri uri) {
@@ -653,7 +601,7 @@ public final class MainActivity extends Activity {
         if (requestCode == REQUEST_UNKNOWN_SOURCES) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     && getPackageManager().canRequestPackageInstalls()) {
-                launchPackageInstaller();
+                createPackageInstallerSession(pendingInstallUri.getPath(), pendingInstallPackage);
             } else {
                 nativeDownloadState = "permission_cancelled";
                 notifyInstallEvent("permission_cancelled", pendingInstallPackage);
