@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">QazTer</string>
-    <string name="accessibility_service_title">QazTer Clock</string>
-    <string name="accessibility_service_description">Интерактивті сағат тек Home Screen-де орналасқан QazTer виджетінің үстінде жұмыс істейді. Сағаттың жасыл тілін сағат бағытымен айналдырғанда терминал ашылады.</string>
-    <string name="qazter_clock_widget_description">Home Screen-ге орналастырылатын интерактивті QazTer аналог сағаты.</string>
+    <string name="accessibility_service_title">QazTer Home Screen шеңбер қимылы</string>
+    <string name="accessibility_service_description">QazTer тек таңдалған бос Home Screen аймағында шеңбер қимылын таниды. Басқа қолданбаларда жұмыс істемейді және Touch Exploration режимін қоспайды.</string>
+    <string name="qazter_clock_widget_description">QazTer Home Screen шеңбер қимылын іске қосатын таңдалған бос аймақ.</string>
 </resources>
