@@ -1049,6 +1049,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public String installApk(String url, String filename) {
             if (!isTrustedApkUrl(url)) return "untrusted_url";
+            setOnayDownloadState("checking_installed", "");
             runOnUiThread(() -> beginOnayInstall(url, filename));
             return "started";
         }
