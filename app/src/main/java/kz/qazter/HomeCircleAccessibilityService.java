@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Path;
 import android.graphics.PointF;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.Display;
@@ -85,16 +86,24 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (homePackageName == null) homePackageName = resolveDefaultHomePackage();
-        if (event == null) return;
+        if (event == null || Build.VERSION.SDK_INT < 33) return;
 
         int type = event.getEventType();
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // A window-state event is the reliable signal that the foreground
+            // activity changed. Do not let a later WINDOWS_CHANGED event from
+            // the old launcher turn capture back on while another app is open.
             CharSequence packageName = event.getPackageName();
             boolean homeForeground = packageName != null
                     ? homePackageName != null && homePackageName.contentEquals(packageName)
                     : isDefaultHomeInForeground();
             updateTouchCaptureMode(homeForeground);
+        } else if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                && captureModeEnabled
+                && !isDefaultHomeInForeground()) {
+            // WINDOWS_CHANGED may be emitted by an overlay or a newly opened
+            // app. It may disable capture, but must never enable it by itself.
+            updateTouchCaptureMode(false);
         }
     }
 
@@ -141,6 +150,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 return;
             }
 
+            // App icons, widgets and launcher controls must keep their native
+            // DOWN/MOVE/UP stream. Delegate these touches before recording them.
+            if (isClickableHomeTargetAt(event.getX(), event.getY())) {
+                requestDelegatingSafely();
+                return;
+            }
+
             trackingHomeGesture = true;
             gestureStartTime = event.getEventTime();
             addPoint(event.getX(), event.getY());
@@ -156,9 +172,11 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         }
 
         if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            // Preserve the complete multi-touch stream (including both
+            // pointers) instead of replaying only the first finger.
             trackingHomeGesture = false;
-            replayCapturedGesture();
             points.clear();
+            requestDelegatingSafely();
             return;
         }
 
@@ -363,6 +381,52 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         return activityInfo.packageName;
     }
 
+    /**
+     * Returns true when the initial touch lands on an interactive launcher
+     * element. Such touches are delegated untouched so app icons, widgets,
+     * long-press menus and dock controls behave like a normal launcher.
+     */
+    private boolean isClickableHomeTargetAt(float x, float y) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+
+        try {
+            CharSequence packageName = root.getPackageName();
+            if (homePackageName == null || packageName == null
+                    || !homePackageName.contentEquals(packageName)) {
+                return false;
+            }
+            return containsClickableTarget(root, Math.round(x), Math.round(y), 0);
+        } finally {
+            root.recycle();
+        }
+    }
+
+    private boolean containsClickableTarget(
+            AccessibilityNodeInfo node, int x, int y, int depth) {
+        if (node == null || depth > 14) return false;
+
+        Rect bounds = new Rect();
+        node.getBoundsInScreen(bounds);
+        if (bounds.contains(x, y) && (node.isClickable() || node.isLongClickable())) {
+            return true;
+        }
+
+        int childCount = Math.min(node.getChildCount(), 80);
+        for (int i = 0; i < childCount; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try {
+                if (containsClickableTarget(child, x, y, depth + 1)) {
+                    return true;
+                }
+            } finally {
+                child.recycle();
+            }
+        }
+        return false;
+    }
+
     private void requestDelegatingSafely() {
         if (touchController == null) return;
         try {
@@ -376,6 +440,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         long now = SystemClock.elapsedRealtime();
         if (now - lastLaunchTime < LAUNCH_COOLDOWN_MS) return;
         lastLaunchTime = now;
+
+        // Stop intercepting as soon as QazTer is about to become foreground.
+        updateTouchCaptureMode(false);
 
         Intent intent = new Intent(this, MainActivity.class);
         intent.putExtra(MainActivity.EXTRA_OPEN_TERMINAL, true);
