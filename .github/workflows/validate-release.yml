@@ -1,18 +1,25 @@
-name: Validate QazTer release version
+name: Validate QazTer version metadata
 
 on:
   push:
     branches:
+      - main
+      - "feature/**"
+      - "fix/**"
       - "release/**"
     paths:
       - "app/**"
       - "qazterm.html"
       - "qazter_logo*"
+      - "логатип qazter.jpg"
       - "version.properties"
       - "README.md"
       - "CHANGELOG.md"
       - "VERSIONING.md"
       - "scripts/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
       - ".github/workflows/**"
   workflow_dispatch:
 
