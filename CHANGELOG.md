@@ -1,5 +1,14 @@
 # Өзгерістер тарихы
 
+## 0.4.13 — 2026-12-21
+
+- Launcher icon visibility екі бөлек класстан ортақ LauncherVisibilityController-ге біріктірілді.
+- Белгіше тек ACCESSIBILITY_ENABLED=1 және enabled services ішінде дәл HomeCircleAccessibilityService болғанда жасырылады; басқа жағдайда alias көрінетін күйге қойылады.
+- PackageManager component state API арқылы өзгереді; Android 11+ үшін SYNCHRONOUS фондық executor-да қолданылады.
+- LauncherApps.getActivityList арқылы alias-тің launchable тізімнен шынымен кеткені/қайта қосылғаны тексеріледі және сәйкес келмесе қайта қолданылады.
+- Accessibility Service пен MainActivity бірдей тексеріс пен бірдей компонент атауын қолданады.
+
+
 ## 0.4.12 — 2026-12-21
 
 - MainActivity енді Accessibility рұқсаттарының `ACCESSIBILITY_ENABLED` және `ENABLED_ACCESSIBILITY_SERVICES` Secure Settings мәндерін ContentObserver арқылы бақылайды.
