@@ -24,6 +24,9 @@ public final class QazTerInstallReceiver extends BroadcastReceiver {
                 context.startActivity(confirmation);
             }
             state = "awaiting_user";
+            prefs.edit().putString("status", state)
+                    .putString("message", message == null ? "" : message).apply();
+            return;
         } else if (status == PackageInstaller.STATUS_SUCCESS) {
             state = "installed";
         } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
