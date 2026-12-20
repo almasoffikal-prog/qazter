@@ -1,0 +1,183 @@
+name: Publish QazTer Android release
+
+on:
+  push:
+    branches:
+      - "release/**"
+    paths:
+      - "version.properties"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: qazter-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, verify and publish APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch all release branches and tags
+        run: |
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
+          git fetch origin --tags --force
+
+      - name: Validate version and release metadata
+        env:
+          QAZTER_BRANCH: ${{ github.ref_name }}
+          QAZTER_BEFORE: ${{ github.event.before }}
+          QAZTER_SHA: ${{ github.sha }}
+        run: python3 scripts/validate_version.py
+
+      - name: Read canonical version
+        shell: bash
+        run: |
+          set -euo pipefail
+          source version.properties
+          echo "VERSION_NAME=$versionName" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$versionCode" >> "$GITHUB_ENV"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Require and configure the permanent signing key
+        env:
+          QAZTER_KEYSTORE_BASE64: ${{ secrets.QAZTER_KEYSTORE_BASE64 }}
+          QAZTER_KEYSTORE_PASSWORD: ${{ secrets.QAZTER_KEYSTORE_PASSWORD }}
+          QAZTER_KEY_PASSWORD: ${{ secrets.QAZTER_KEY_PASSWORD }}
+          QAZTER_KEY_ALIAS: ${{ secrets.QAZTER_KEY_ALIAS }}
+          QAZTER_KEYSTORE_TYPE: ${{ secrets.QAZTER_KEYSTORE_TYPE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${QAZTER_KEYSTORE_BASE64:-}" || -z "${QAZTER_KEYSTORE_PASSWORD:-}" || -z "${QAZTER_KEY_PASSWORD:-}" || -z "${QAZTER_KEY_ALIAS:-}" ]]; then
+            echo "::error::Release blocked: one or more signing secrets are missing."
+            echo "Configure QAZTER_KEYSTORE_BASE64, QAZTER_KEYSTORE_PASSWORD, QAZTER_KEY_PASSWORD and QAZTER_KEY_ALIAS in repository Actions secrets."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/qazter-release.keystore"
+          STORE_TYPE="${QAZTER_KEYSTORE_TYPE:-JKS}"
+          printf '%s' "$QAZTER_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          keytool -list -storetype "$STORE_TYPE" -keystore "$KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias "$QAZTER_KEY_ALIAS" >/dev/null
+          echo "QAZTER_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "QAZTER_KEYSTORE_PASSWORD=$QAZTER_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "QAZTER_KEY_PASSWORD=$QAZTER_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "QAZTER_KEY_ALIAS=$QAZTER_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "QAZTER_KEYSTORE_TYPE=$STORE_TYPE" >> "$GITHUB_ENV"
+          echo "QAZTER_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        run: gradle --no-daemon clean assembleRelease
+
+      - name: Verify APK package, version and signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+
+          BADGING="$($ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK")"
+          EXPECTED="package: name='kz.qazter' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"
+          if ! grep -Fq "$EXPECTED" <<< "$BADGING"; then
+            echo "::error::APK package/version metadata does not match version.properties."
+            echo "$BADGING" | head -n 3
+            exit 1
+          fi
+
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" verify --verbose "$APK"
+          SIGNED_CERT="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print toupper($2); exit}')"
+          EXPECTED_CERT="$(keytool -exportcert -storetype "$QAZTER_KEYSTORE_TYPE" -keystore "$QAZTER_KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias "$QAZTER_KEY_ALIAS" | openssl dgst -sha256 | awk '{print toupper($NF)}')"
+          if [[ -z "$SIGNED_CERT" || "$SIGNED_CERT" != "$EXPECTED_CERT" ]]; then
+            echo "::error::APK signing certificate does not match the configured permanent keystore."
+            exit 1
+          fi
+
+          mkdir -p release
+          cp "$APK" "release/QazTer-$VERSION_NAME.apk"
+          (
+            cd release
+            sha256sum "QazTer-$VERSION_NAME.apk" > "QazTer-$VERSION_NAME.apk.sha256"
+          )
+
+          {
+            echo "QazTer version: $VERSION_NAME"
+            echo "Android versionCode: $VERSION_CODE"
+            echo "Package: kz.qazter"
+            echo "Commit: $GITHUB_SHA"
+            echo "Signing certificate SHA-256: $SIGNED_CERT"
+          } > release/build-info.txt
+
+      - name: Prepare release notes from CHANGELOG
+        env:
+          VERSION_NAME: ${{ env.VERSION_NAME }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          version = os.environ["VERSION_NAME"]
+          lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          marker = f"## {version} — "
+          start = next((i for i, line in enumerate(lines) if line.startswith(marker)), None)
+          if start is None:
+              raise SystemExit(f"Missing CHANGELOG section for {version}")
+          end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+          body = "\n".join(lines[start + 1:end]).strip()
+          if not body:
+              raise SystemExit(f"CHANGELOG section for {version} is empty")
+          Path("release/release-notes.md").write_text(
+              f"## QazTer {version}\n\n{body}\n", encoding="utf-8"
+          )
+          PY
+
+      - name: Upload verified release files as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: QazTer-${{ env.VERSION_NAME }}
+          path: |
+            release/QazTer-${{ env.VERSION_NAME }}.apk
+            release/QazTer-${{ env.VERSION_NAME }}.apk.sha256
+            release/build-info.txt
+            release/release-notes.md
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish versioned GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION_NAME }}
+          target_commitish: ${{ github.sha }}
+          name: QazTer v${{ env.VERSION_NAME }}
+          body_path: release/release-notes.md
+          files: |
+            release/QazTer-${{ env.VERSION_NAME }}.apk
+            release/QazTer-${{ env.VERSION_NAME }}.apk.sha256
+            release/build-info.txt
+          draft: false
+          prerelease: false
+          make_latest: true
