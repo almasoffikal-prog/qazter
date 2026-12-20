@@ -2,16 +2,21 @@ package kz.qazter;
 
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Color;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.DashPathEffect;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -38,6 +43,17 @@ public final class MainActivity extends Activity {
     private static final String KEY_AUTO_PICK_AFTER_ACCESSIBILITY =
             "auto_pick_after_accessibility";
 
+    private static final String INSTALL_PREFS = "qazter_native_apk_install";
+    private static final String KEY_INSTALL_URL = "pending_install_url";
+    private static final String KEY_INSTALL_NAME = "pending_install_name";
+    private static final String KEY_WAITING_INSTALL_ACCESS = "waiting_install_access";
+    private static final String KEY_INSTALL_DOWNLOAD_ID = "install_download_id";
+    private static final String APK_MIME = "application/vnd.android.package-archive";
+    private static final String TRUSTED_APK_HOST =
+            "qazterm-app-store.jjjjjjjjjjjjjjae.workers.dev";
+    private static final String TRUSTED_APK_PATH = "/api/download/onay";
+
+    private BroadcastReceiver apkDownloadReceiver;
     private WebView webView;
     private TextView serviceStatus;
     private Button areaButton;
@@ -46,6 +62,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        registerApkDownloadReceiver();
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(Color.BLACK);
 
@@ -68,6 +85,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumePendingApkInstallPermission();
         if (!terminalVisible && serviceStatus != null) {
             updateServiceStatus();
 
@@ -398,6 +416,219 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void registerApkDownloadReceiver() {
+        if (apkDownloadReceiver != null) return;
+
+        apkDownloadReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null
+                        || !DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) {
+                    return;
+                }
+                long completedId = intent.getLongExtra(
+                        DownloadManager.EXTRA_DOWNLOAD_ID, -1L);
+                handleApkDownloadComplete(completedId);
+            }
+        };
+
+        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) {
+            // DownloadManager is a system component. The handler verifies the exact
+            // download ID and its final status before opening the package installer.
+            registerReceiver(apkDownloadReceiver, filter, Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(apkDownloadReceiver, filter);
+        }
+    }
+
+    private boolean isTrustedApkUrl(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && TRUSTED_APK_HOST.equalsIgnoreCase(uri.getHost())
+                    && TRUSTED_APK_PATH.equals(uri.getPath())
+                    && uri.getUserInfo() == null
+                    && uri.getPort() == -1;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private void requestNativeApkInstall(String url, String ignoredFilename) {
+        if (!isTrustedApkUrl(url)) {
+            Toast.makeText(this, "APK сілтемесі QazTer қоймасына сәйкес емес.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE);
+        prefs.edit()
+                .putString(KEY_INSTALL_URL, url)
+                .putString(KEY_INSTALL_NAME, "ONAY.apk")
+                .apply();
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            prefs.edit().putBoolean(KEY_WAITING_INSTALL_ACCESS, true).apply();
+            try {
+                Intent settingsIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())
+                );
+                startActivity(settingsIntent);
+                Toast.makeText(this,
+                        "QazTer үшін осы көзден APK орнатуға рұқсат беріңіз.",
+                        Toast.LENGTH_LONG).show();
+            } catch (RuntimeException exception) {
+                prefs.edit()
+                        .putBoolean(KEY_WAITING_INSTALL_ACCESS, false)
+                        .remove(KEY_INSTALL_URL)
+                        .remove(KEY_INSTALL_NAME)
+                        .apply();
+                Toast.makeText(this,
+                        "Android орнату рұқсатын ашу мүмкін болмады.",
+                        Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+
+        enqueueTrustedApkDownload(url);
+    }
+
+    private void resumePendingApkInstallPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE);
+        if (!prefs.getBoolean(KEY_WAITING_INSTALL_ACCESS, false)) return;
+
+        String url = prefs.getString(KEY_INSTALL_URL, "");
+        prefs.edit().putBoolean(KEY_WAITING_INSTALL_ACCESS, false).apply();
+
+        if (getPackageManager().canRequestPackageInstalls() && isTrustedApkUrl(url)) {
+            enqueueTrustedApkDownload(url);
+        } else {
+            prefs.edit()
+                    .remove(KEY_INSTALL_URL)
+                    .remove(KEY_INSTALL_NAME)
+                    .apply();
+            Toast.makeText(this,
+                    "Орнату рұқсаты берілмеді. APK жүктелмеді.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void enqueueTrustedApkDownload(String url) {
+        if (!isTrustedApkUrl(url)) return;
+
+        DownloadManager manager =
+                (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        if (manager == null) {
+            Toast.makeText(this, "Android жүктеу қызметі қолжетімсіз.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        try {
+            android.content.SharedPreferences prefs =
+                    getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE);
+            long previousId = prefs.getLong(KEY_INSTALL_DOWNLOAD_ID, -1L);
+            if (previousId > 0L) manager.remove(previousId);
+
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+            request.setTitle("ONAY.apk");
+            request.setDescription("QazTer APK жүктеп жатыр");
+            request.setMimeType(APK_MIME);
+            request.setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setAllowedOverMetered(true);
+            request.setAllowedOverRoaming(false);
+            request.setDestinationInExternalFilesDir(
+                    this, Environment.DIRECTORY_DOWNLOADS, "ONAY.apk");
+
+            long downloadId = manager.enqueue(request);
+            prefs.edit()
+                    .putLong(KEY_INSTALL_DOWNLOAD_ID, downloadId)
+                    .putString(KEY_INSTALL_NAME, "ONAY.apk")
+                    .apply();
+
+            Toast.makeText(this,
+                    "ONAY.apk QazTer арқылы жүктеліп жатыр.",
+                    Toast.LENGTH_LONG).show();
+        } catch (RuntimeException exception) {
+            Toast.makeText(this,
+                    "APK жүктеуді бастау мүмкін болмады: " + exception.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void handleApkDownloadComplete(long completedId) {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE);
+        long expectedId = prefs.getLong(KEY_INSTALL_DOWNLOAD_ID, -1L);
+        if (completedId <= 0L || completedId != expectedId) return;
+
+        DownloadManager manager =
+                (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        if (manager == null) return;
+
+        boolean successful = false;
+        try (Cursor cursor = manager.query(
+                new DownloadManager.Query().setFilterById(completedId))) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
+                successful = statusIndex >= 0
+                        && cursor.getInt(statusIndex) == DownloadManager.STATUS_SUCCESSFUL;
+            }
+        } catch (RuntimeException ignored) {
+            successful = false;
+        }
+
+        if (!successful) {
+            prefs.edit().remove(KEY_INSTALL_DOWNLOAD_ID).apply();
+            Toast.makeText(this,
+                    "APK жүктелмеді. Интернетті тексеріп, қайта көріңіз.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        Uri apkUri = manager.getUriForDownloadedFile(completedId);
+        String mimeType = manager.getMimeTypeForDownloadedFile(completedId);
+        if (apkUri == null || (mimeType != null
+                && !APK_MIME.equalsIgnoreCase(mimeType))) {
+            prefs.edit().remove(KEY_INSTALL_DOWNLOAD_ID).apply();
+            Toast.makeText(this,
+                    "Жүктелген файл APK ретінде расталмады.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(this,
+                    "APK жүктелді. Орнату үшін QazTer-ге рұқсат қажет.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        try {
+            Intent installIntent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+            installIntent.setDataAndType(apkUri, APK_MIME);
+            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(installIntent);
+            prefs.edit().remove(KEY_INSTALL_DOWNLOAD_ID).apply();
+            Toast.makeText(this,
+                    "Android орнатқышы ашылды. Орнатуды жүйелік терезеде растаңыз.",
+                    Toast.LENGTH_LONG).show();
+        } catch (RuntimeException exception) {
+            Toast.makeText(this,
+                    "Android орнатқышын ашу мүмкін болмады: " + exception.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void openExternalLink(Uri uri) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, uri));
@@ -529,6 +760,11 @@ public final class MainActivity extends Activity {
         public void closeApp() {
             runOnUiThread(MainActivity.this::finish);
         }
+
+        @JavascriptInterface
+        public void installApk(String url, String filename) {
+            runOnUiThread(() -> requestNativeApkInstall(url, filename));
+        }
     }
 
     @Override
@@ -539,6 +775,14 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (apkDownloadReceiver != null) {
+            try {
+                unregisterReceiver(apkDownloadReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // Receiver may already have been unregistered by the system.
+            }
+            apkDownloadReceiver = null;
+        }
         if (webView != null) {
             webView.removeJavascriptInterface("AndroidBridge");
             webView.stopLoading();
