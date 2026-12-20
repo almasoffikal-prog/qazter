@@ -49,7 +49,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private static final float REQUIRED_TURN_RADIANS = (float) Math.toRadians(300.0d);
     private static final long MIN_GESTURE_MS = 250L;
     private static final long MAX_GESTURE_MS = 9000L;
-    private static final int ZONE_SIZE_DP = 124;
+    private static final int ZONE_SIZE_DP = 184;
+    private static final float MIN_CIRCLE_RADIUS_DP = 14f;
+    private static final float MAX_CIRCLE_RADIUS_DP = 82f;
     private static final int MAX_SIGNATURE_NODES = 450;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -706,7 +708,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             float dy = y - getHeight() / 2f;
             float radius = (float) Math.hypot(dx, dy);
             float density = getResources().getDisplayMetrics().density;
-            if (radius < 14f * density || radius > 50f * density) return;
+            if (radius < MIN_CIRCLE_RADIUS_DP * density
+                    || radius > MAX_CIRCLE_RADIUS_DP * density) return;
 
             float angle = (float) Math.atan2(dy, dx);
             float delta = angle - lastAngle;
