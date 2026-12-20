@@ -504,7 +504,24 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     }
 
     private final class PickerOverlayView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint corePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint coreEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint subtitlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Matrix ringMatrix = new android.graphics.Matrix();
+
+        private android.graphics.SweepGradient ringShader;
+        private android.graphics.RadialGradient haloShader;
+        private android.graphics.RadialGradient coreShader;
+        private android.graphics.LinearGradient textShader;
+        private float shaderCenterX = -1f;
+        private float shaderCenterY = -1f;
+        private float shaderRadius = -1f;
+        private final float density;
+
         private float downRawX;
         private float downRawY;
         private int startX;
@@ -513,8 +530,43 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
         PickerOverlayView() {
             super(HomeCircleAccessibilityService.this);
-            setContentDescription("QazTer аймағын бос Home Screen орнына жылжытыңыз");
+            density = getResources().getDisplayMetrics().density;
+            setContentDescription("QazTer бос орынды таңдау аймағы");
             setClickable(true);
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+
+            ringPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setStrokeWidth(2.1f * density);
+            ringPaint.setStrokeCap(Paint.Cap.ROUND);
+            ringPaint.setShadowLayer(7f * density, 0f, 0f,
+                    Color.argb(95, 230, 245, 255));
+
+            ringEdgePaint.setStyle(Paint.Style.STROKE);
+            ringEdgePaint.setStrokeWidth(0.8f * density);
+            ringEdgePaint.setColor(Color.argb(65, 255, 255, 255));
+
+            corePaint.setStyle(Paint.Style.FILL);
+            corePaint.setShadowLayer(15f * density, 0f, 7f * density,
+                    Color.argb(190, 0, 0, 0));
+
+            coreEdgePaint.setStyle(Paint.Style.STROKE);
+            coreEdgePaint.setStrokeWidth(1f * density);
+            coreEdgePaint.setColor(Color.argb(48, 255, 255, 255));
+
+            titlePaint.setTextAlign(Paint.Align.CENTER);
+            titlePaint.setTypeface(android.graphics.Typeface.create(
+                    "sans-serif-light", android.graphics.Typeface.NORMAL));
+            titlePaint.setTextSize(8.5f * density);
+            titlePaint.setLetterSpacing(0.08f);
+            titlePaint.setColor(Color.WHITE);
+
+            subtitlePaint.setTextAlign(Paint.Align.CENTER);
+            subtitlePaint.setTypeface(android.graphics.Typeface.create(
+                    "serif", android.graphics.Typeface.NORMAL));
+            subtitlePaint.setTextSize(22f * density);
+            subtitlePaint.setColor(Color.WHITE);
+            subtitlePaint.setShadowLayer(9f * density, 0f, 0f,
+                    Color.argb(75, 255, 255, 255));
         }
 
         @Override
@@ -522,27 +574,89 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             super.onDraw(canvas);
             float cx = getWidth() / 2f;
             float cy = getHeight() / 2f;
-            float radius = Math.min(getWidth(), getHeight()) * 0.43f;
-            float density = getResources().getDisplayMetrics().density;
+            float size = Math.min(getWidth(), getHeight());
+            if (size <= 0f) return;
 
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.argb(220, 9, 24, 15));
-            canvas.drawCircle(cx, cy, radius, paint);
+            float outerRadius = size * 0.43f;
+            float ringRadius = size * 0.405f;
+            float coreRadius = size * 0.338f;
 
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2f * density);
-            paint.setColor(Color.rgb(42, 230, 118));
-            canvas.drawCircle(cx, cy, radius - density, paint);
+            if (ringShader == null || Math.abs(shaderRadius - ringRadius) > 0.5f
+                    || Math.abs(shaderCenterX - cx) > 0.5f
+                    || Math.abs(shaderCenterY - cy) > 0.5f) {
+                shaderCenterX = cx;
+                shaderCenterY = cy;
+                shaderRadius = ringRadius;
+                ringShader = new android.graphics.SweepGradient(
+                        cx, cy,
+                        new int[]{
+                                Color.TRANSPARENT,
+                                Color.argb(238, 255, 255, 255),
+                                Color.argb(75, 220, 235, 255),
+                                Color.TRANSPARENT,
+                                Color.argb(220, 255, 255, 255)
+                        },
+                        new float[]{0f, 0.25f, 0.50f, 0.75f, 1f}
+                );
+                haloShader = new android.graphics.RadialGradient(
+                        cx, cy, outerRadius * 1.35f,
+                        new int[]{
+                                Color.argb(35, 210, 235, 255),
+                                Color.argb(18, 130, 180, 220),
+                                Color.TRANSPARENT
+                        },
+                        new float[]{0f, 0.62f, 1f},
+                        android.graphics.Shader.TileMode.CLAMP
+                );
+                coreShader = new android.graphics.RadialGradient(
+                        cx - coreRadius * 0.30f,
+                        cy - coreRadius * 0.46f,
+                        coreRadius * 1.85f,
+                        new int[]{
+                                Color.rgb(22, 34, 38),
+                                Color.rgb(5, 11, 14),
+                                Color.rgb(1, 3, 5)
+                        },
+                        new float[]{0f, 0.48f, 1f},
+                        android.graphics.Shader.TileMode.CLAMP
+                );
+                textShader = new android.graphics.LinearGradient(
+                        cx, cy - 18f * density, cx, cy + 24f * density,
+                        new int[]{
+                                Color.WHITE,
+                                Color.rgb(205, 213, 220)
+                        },
+                        null,
+                        android.graphics.Shader.TileMode.CLAMP
+                );
+                haloPaint.setShader(haloShader);
+                corePaint.setShader(coreShader);
+                subtitlePaint.setShader(textShader);
+            }
 
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.WHITE);
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setTypeface(android.graphics.Typeface.create(
-                    "sans-serif-medium", android.graphics.Typeface.BOLD));
-            paint.setTextSize(10f * density);
-            canvas.drawText("БОС ОРЫНҒА", cx, cy - 3f * density, paint);
-            canvas.drawText("ЖЫЛЖЫТЫП", cx, cy + 12f * density, paint);
-            canvas.drawText("ЖІБЕРІҢІЗ", cx, cy + 27f * density, paint);
+            // Soft plasma-like halo, matching the supplied HTML design.
+            canvas.drawCircle(cx, cy, outerRadius, haloPaint);
+
+            // Fine static edge and a slowly rotating silver-white neon ring.
+            canvas.drawCircle(cx, cy, ringRadius, ringEdgePaint);
+            float rotation = (SystemClock.uptimeMillis() % 5500L)
+                    * (360f / 5500f);
+            ringMatrix.setRotate(rotation, cx, cy);
+            ringShader.setLocalMatrix(ringMatrix);
+            ringPaint.setShader(ringShader);
+            canvas.drawCircle(cx, cy, ringRadius, ringPaint);
+            ringPaint.setShader(null);
+
+            // Dark glass-like center with a restrained reflective edge.
+            canvas.drawCircle(cx, cy, coreRadius, corePaint);
+            canvas.drawCircle(cx, cy, coreRadius, coreEdgePaint);
+
+            // Typography follows the uploaded HTML mockup.
+            canvas.drawText("БОС ОРЫНДЫ", cx, cy - 4f * density, titlePaint);
+            canvas.drawText("таңдаңыз", cx, cy + 22f * density, subtitlePaint);
+
+            // Keep the subtle animated ring alive while the picker is visible.
+            postInvalidateDelayed(33L);
         }
 
         @Override
