@@ -2,7 +2,9 @@ plugins {
     id("com.android.application")
 }
 
-val qazterVersion = java.util.Properties().apply {
+import java.util.Properties
+
+val qazterVersion = Properties().apply {
     rootProject.file("version.properties").inputStream().use { load(it) }
 }
 
@@ -41,9 +43,9 @@ tasks.register<Copy>("prepareQazterAssets") {
         into("assets")
         rename { "qazterm.html" }
     }
-    from(rootProject.file("логатип qazter.jpg")) {
+    from(rootProject.file("qazter_logo.webp")) {
         into("res/drawable-nodpi")
-        rename { "qazter_logo.jpg" }
+        rename { "qazter_logo.webp" }
     }
     into(layout.projectDirectory.dir("src/main"))
 }
