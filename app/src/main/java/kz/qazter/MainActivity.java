@@ -379,11 +379,15 @@ public final class MainActivity extends Activity {
                 "})();";
         target.evaluateJavascript(script, value -> {
             if (target != webView || isFinishing()) return;
-            target.postVisualStateCallback(System.nanoTime(), requestId -> {
-                if (target == webView && !isFinishing()) {
-                    target.setVisibility(View.VISIBLE);
-                }
-            });
+            target.postVisualStateCallback(System.nanoTime(),
+                    new WebView.VisualStateCallback() {
+                        @Override
+                        public void onComplete(long requestId) {
+                            if (target == webView && !isFinishing()) {
+                                target.setVisibility(View.VISIBLE);
+                            }
+                        }
+                    });
         });
     }
 
