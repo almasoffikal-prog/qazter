@@ -7,12 +7,18 @@ on:
     paths:
       - "version.properties"
   workflow_dispatch:
+    inputs:
+      release_branch:
+        description: "Release branch to build (the workflow itself is loaded from main)"
+        required: true
+        default: "release/0.4.6"
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: qazter-release-${{ github.ref }}
+  group: qazter-release-${{ inputs.release_branch || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -20,10 +26,28 @@ jobs:
     name: Build, verify and publish APK
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout full repository history
+      - name: Checkout selected release branch
+        id: checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.release_branch || github.ref }}
           fetch-depth: 0
+
+      - name: Validate selected release branch input
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        env:
+          RELEASE_BRANCH: ${{ inputs.release_branch }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Select a branch in the format release/MAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          git show-ref --verify --quiet "refs/remotes/origin/$RELEASE_BRANCH" || {
+            echo "::error::The selected release branch does not exist: $RELEASE_BRANCH"
+            exit 1
+          }
 
       - name: Fetch all release branches and tags
         run: |
@@ -32,9 +56,9 @@ jobs:
 
       - name: Validate version and release metadata
         env:
-          QAZTER_BRANCH: ${{ github.ref_name }}
-          QAZTER_BEFORE: ${{ github.event.before }}
-          QAZTER_SHA: ${{ github.sha }}
+          QAZTER_BRANCH: ${{ inputs.release_branch || github.ref_name }}
+          QAZTER_BEFORE: ${{ github.event_name == 'workflow_dispatch' && '' || github.event.before }}
+          QAZTER_SHA: ${{ steps.checkout.outputs.commit }}
         run: python3 scripts/validate_version.py
 
       - name: Read canonical version
@@ -74,18 +98,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${QAZTER_KEYSTORE_BASE64:-}" || -z "${QAZTER_KEYSTORE_PASSWORD:-}" || -z "${QAZTER_KEY_PASSWORD:-}" || -z "${QAZTER_KEY_ALIAS:-}" ]]; then
+          if [[ -z "${QAZTER_KEYSTORE_BASE64:-}" || -z "${QAZTER_KEYSTORE_PASSWORD:-}" || -z "${QAZTER_KEY_ALIAS:-}" ]]; then
             echo "::error::Release blocked: one or more signing secrets are missing."
-            echo "Configure QAZTER_KEYSTORE_BASE64, QAZTER_KEYSTORE_PASSWORD, QAZTER_KEY_PASSWORD and QAZTER_KEY_ALIAS in repository Actions secrets."
+            echo "Configure QAZTER_KEYSTORE_BASE64, QAZTER_KEYSTORE_PASSWORD and QAZTER_KEY_ALIAS."
             exit 1
           fi
           KEYSTORE_PATH="$RUNNER_TEMP/qazter-release.keystore"
           STORE_TYPE="${QAZTER_KEYSTORE_TYPE:-JKS}"
+          KEY_PASSWORD="${QAZTER_KEY_PASSWORD:-$QAZTER_KEYSTORE_PASSWORD}"
           printf '%s' "$QAZTER_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
           keytool -list -storetype "$STORE_TYPE" -keystore "$KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias "$QAZTER_KEY_ALIAS" >/dev/null
           echo "QAZTER_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "QAZTER_KEYSTORE_PASSWORD=$QAZTER_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "QAZTER_KEY_PASSWORD=$QAZTER_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "QAZTER_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
           echo "QAZTER_KEY_ALIAS=$QAZTER_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "QAZTER_KEYSTORE_TYPE=$STORE_TYPE" >> "$GITHUB_ENV"
           echo "QAZTER_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
@@ -95,6 +121,8 @@ jobs:
 
       - name: Verify APK package, version and signing certificate
         shell: bash
+        env:
+          CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/release/app-release.apk"
@@ -128,7 +156,7 @@ jobs:
             echo "QazTer version: $VERSION_NAME"
             echo "Android versionCode: $VERSION_CODE"
             echo "Package: kz.qazter"
-            echo "Commit: $GITHUB_SHA"
+            echo "Commit: $CHECKOUT_SHA"
             echo "Signing certificate SHA-256: $SIGNED_CERT"
           } > release/build-info.txt
 
@@ -171,7 +199,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_NAME }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ steps.checkout.outputs.commit }}
           name: QazTer v${{ env.VERSION_NAME }}
           body_path: release/release-notes.md
           files: |
