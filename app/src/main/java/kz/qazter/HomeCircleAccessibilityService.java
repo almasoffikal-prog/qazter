@@ -15,6 +15,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -27,6 +28,8 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.nio.charset.StandardCharsets;
@@ -83,6 +86,17 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private long lastLaunchTime;
     private long lastSearchRecoveryTime;
     private long lastHomeEventTime;
+    private static final long UPDATE_CHECK_INTERVAL_MS = 60L * 60L * 1000L;
+    private QazTerUpdateManager.ReleaseInfo latestQazTerUpdate;
+    private View updateBannerView;
+    private String shownUpdateVersion;
+    private boolean serviceDestroyed;
+    private final Runnable updateCheckLoop = new Runnable() {
+        @Override public void run() {
+            checkForQazTerUpdate();
+            if (!serviceDestroyed) mainHandler.postDelayed(this, UPDATE_CHECK_INTERVAL_MS);
+        }
+    };
     private final Runnable launcherHideRetry = () -> {
         if (isQazterAccessibilityEnabled()) setLauncherIconVisible(false);
     };
@@ -106,6 +120,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         mainHandler.postDelayed(launcherHideRetry, 450L);
         mainHandler.postDelayed(launcherHideRetry, 1250L);
         setHomeForeground(isDefaultHomeInForeground());
+        mainHandler.removeCallbacks(updateCheckLoop);
+        mainHandler.post(updateCheckLoop);
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         boolean hasSavedArea = prefs.contains(KEY_AREA_X)
@@ -327,16 +343,23 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
         private void setHomeForeground(boolean isHome) {
         if (homeForeground == isHome) {
-            if (isHome) scheduleOverlaySync();
-            else hideLaunchCover();
+            if (isHome) {
+                scheduleOverlaySync();
+                syncUpdateBanner();
+            } else {
+                hideLaunchCover();
+                hideUpdateBanner();
+            }
             return;
         }
         homeForeground = isHome;
         if (!isHome) {
             hideOverlay();
+            hideUpdateBanner();
         } else {
             terminalLaunchInProgress = false;
             scheduleOverlaySync();
+            syncUpdateBanner();
         }
     }
 
@@ -349,8 +372,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (!homeForeground || !isDefaultHomeInForeground()) {
             pickerConfirmationVisible = false;
             hideOverlay();
+            hideUpdateBanner();
             return;
         }
+        syncUpdateBanner();
         if (pickerConfirmationVisible) return;
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -377,6 +402,113 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 prefs.getFloat(KEY_AREA_X, 0.5f),
                 prefs.getFloat(KEY_AREA_Y, 0.55f)
         );
+    }
+
+
+    private void checkForQazTerUpdate() {
+        QazTerUpdateManager.checkForUpdate(this, result -> {
+            if (serviceDestroyed || !result.successful) return;
+            latestQazTerUpdate = result.release;
+            if (homeForeground && isDefaultHomeInForeground()) syncUpdateBanner();
+            else hideUpdateBanner();
+        });
+    }
+
+    // This banner exists only over the real Home Screen. It has no dismiss button;
+    // when the user returns to Home it reappears until the installed version is current.
+    private void syncUpdateBanner() {
+        if (windowManager == null || !homeForeground
+                || !isDefaultHomeInForeground() || latestQazTerUpdate == null) {
+            hideUpdateBanner();
+            return;
+        }
+
+        String version = latestQazTerUpdate.versionName;
+        if (updateBannerView != null && version.equals(shownUpdateVersion)) return;
+        hideUpdateBanner();
+
+        LinearLayout banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.VERTICAL);
+        banner.setGravity(Gravity.CENTER_VERTICAL);
+        banner.setPadding(dp(18), dp(10), dp(18), dp(10));
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(Color.rgb(5, 19, 11));
+        background.setCornerRadius(dp(16));
+        background.setStroke(dp(1), Color.rgb(38, 207, 105));
+        banner.setBackground(background);
+        banner.setElevation(dp(8));
+        banner.setClickable(true);
+        banner.setContentDescription("QazTer жаңартуы бар. " + version
+                + ". Орнату үшін басыңыз.");
+
+        TextView heading = new TextView(this);
+        heading.setText("QAZTER  ·  ЖАҢАРТУ КЕЛДІ");
+        heading.setTextColor(Color.rgb(90, 255, 150));
+        heading.setTextSize(12);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        banner.addView(heading);
+
+        TextView details = new TextView(this);
+        details.setText("Жаңа нұсқа  " + version + "     ·     Орнату үшін басыңыз");
+        details.setTextColor(Color.WHITE);
+        details.setTextSize(13);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = dp(3);
+        banner.addView(details, detailParams);
+        banner.setOnClickListener(v -> openQazTerUpdateScreen());
+
+        int width = Math.min(dp(360), getResources().getDisplayMetrics().widthPixels - dp(24));
+        if (width < dp(180)) return;
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                width, dp(66),
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        params.y = getStatusBarHeight() + dp(8);
+        params.setTitle("QazTer persistent update notice");
+
+        try {
+            windowManager.addView(banner, params);
+            updateBannerView = banner;
+            shownUpdateVersion = version;
+        } catch (RuntimeException ignored) {
+            updateBannerView = null;
+            shownUpdateVersion = null;
+        }
+    }
+
+    private int getStatusBarHeight() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(24);
+    }
+
+    private void openQazTerUpdateScreen() {
+        if (latestQazTerUpdate == null) return;
+        Intent intent = new Intent(this, QazTerUpdateActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        try {
+            startActivity(intent);
+        } catch (RuntimeException ignored) {
+            Toast.makeText(this, "QazTer жаңарту бетін ашу мүмкін болмады.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void hideUpdateBanner() {
+        if (updateBannerView != null && windowManager != null) {
+            try {
+                windowManager.removeView(updateBannerView);
+            } catch (RuntimeException ignored) { }
+        }
+        updateBannerView = null;
+        shownUpdateVersion = null;
     }
 
     @SuppressWarnings("deprecation")
@@ -833,11 +965,14 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     public void onInterrupt() {
         hideOverlay();
+        hideUpdateBanner();
     }
 
     @Override
     public boolean onUnbind(Intent intent) {
         hideOverlay();
+        hideUpdateBanner();
+        mainHandler.removeCallbacks(updateCheckLoop);
         mainHandler.removeCallbacks(launcherHideRetry);
         // The secure settings list can update just after this callback.
         // The Accessibility service is unbound, so restore the Launcher entry directly.
@@ -847,7 +982,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        serviceDestroyed = true;
         hideOverlay();
+        hideUpdateBanner();
         mainHandler.removeCallbacksAndMessages(null);
         if (!isQazterAccessibilityEnabled()) setLauncherIconVisible(true);
         super.onDestroy();
