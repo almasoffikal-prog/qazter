@@ -14,8 +14,11 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.DashPathEffect;
 import android.database.Cursor;
+import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
@@ -64,6 +67,17 @@ public final class MainActivity extends Activity {
     private TextView serviceStatus;
     private Button areaButton;
     private boolean terminalVisible;
+    private final Handler launcherHandler = new Handler(Looper.getMainLooper());
+    private boolean activityResumed;
+    private ContentObserver accessibilitySettingsObserver;
+    private final Runnable launcherVisibilityRetry = () -> {
+        syncLauncherIconVisibility();
+        if (activityResumed && !isFinishing() && !terminalVisible
+                && !shouldOpenTerminal(getIntent()) && isGestureServiceEnabled()) {
+            openHomeForEnabledService();
+        }
+    };
+
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -72,11 +86,13 @@ public final class MainActivity extends Activity {
         getWindow().setWindowAnimations(0);
         overridePendingTransition(0, 0);
         registerApkDownloadReceiver();
+        registerAccessibilitySettingsObserver();
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(Color.BLACK);
 
         // Apply the launcher alias state before either showing setup or opening Home.
         syncLauncherIconVisibility();
+        scheduleLauncherVisibilityRetries();
         if (shouldOpenTerminal(getIntent())) {
             showTerminal();
         } else if (isGestureServiceEnabled()) {
@@ -98,9 +114,11 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
         resumePendingApkInstallPermission();
         resumePendingOnayUninstallDecision();
         syncLauncherIconVisibility();
+        scheduleLauncherVisibilityRetries();
         if (!terminalVisible) {
             if (isGestureServiceEnabled() && !shouldOpenTerminal(getIntent())) {
                 openHomeForEnabledService();
@@ -111,6 +129,37 @@ public final class MainActivity extends Activity {
         if (webView != null) {
             webView.onResume();
         }
+    }
+
+    private void registerAccessibilitySettingsObserver() {
+        if (accessibilitySettingsObserver != null) return;
+        accessibilitySettingsObserver = new ContentObserver(launcherHandler) {
+            @Override
+            public void onChange(boolean selfChange, Uri uri) {
+                super.onChange(selfChange, uri);
+                scheduleLauncherVisibilityRetries();
+            }
+        };
+        try {
+            getContentResolver().registerContentObserver(
+                    Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED),
+                    false, accessibilitySettingsObserver);
+            getContentResolver().registerContentObserver(
+                    Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+                    false, accessibilitySettingsObserver);
+        } catch (RuntimeException exception) {
+            accessibilitySettingsObserver = null;
+        }
+    }
+
+    private void scheduleLauncherVisibilityRetries() {
+        launcherHandler.removeCallbacks(launcherVisibilityRetry);
+        launcherHandler.postDelayed(launcherVisibilityRetry, 250L);
+        launcherHandler.postDelayed(launcherVisibilityRetry, 750L);
+        launcherHandler.postDelayed(launcherVisibilityRetry, 1500L);
+        launcherHandler.postDelayed(launcherVisibilityRetry, 3000L);
+        launcherHandler.postDelayed(launcherVisibilityRetry, 5000L);
+        launcherHandler.postDelayed(launcherVisibilityRetry, 8000L);
     }
 
     private boolean shouldOpenTerminal(Intent intent) {
@@ -1079,12 +1128,22 @@ public final class MainActivity extends Activity {
 
         @Override
     protected void onPause() {
+        activityResumed = false;
         if (webView != null) webView.onPause();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        launcherHandler.removeCallbacks(launcherVisibilityRetry);
+        if (accessibilitySettingsObserver != null) {
+            try {
+                getContentResolver().unregisterContentObserver(accessibilitySettingsObserver);
+            } catch (RuntimeException ignored) {
+                // Observer may already have been unregistered by the framework.
+            }
+            accessibilitySettingsObserver = null;
+        }
         if (apkDownloadReceiver != null) {
             try {
                 unregisterReceiver(apkDownloadReceiver);
