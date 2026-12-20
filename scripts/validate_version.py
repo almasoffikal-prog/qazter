@@ -125,6 +125,29 @@ def main() -> None:
 
     before = os.environ.get("QAZTER_BEFORE", "")
     head = os.environ.get("QAZTER_SHA", "HEAD")
+    branch_previous: tuple[str, int] | None = None
+
+    if branch.startswith("release/") and before and re.fullmatch(r"0+", before):
+        # A newly-created release branch has no previous push SHA. Compare it
+        # with the greatest older release branch already present on the remote.
+        candidates: list[tuple[tuple[int, int, int], str]] = []
+        for remote_branch in git("branch", "-r", "--list", "origin/release/*").splitlines():
+            ref = remote_branch.strip()
+            candidate = ref.removeprefix("origin/release/")
+            if re.fullmatch(r"\\d+\\.\\d+\\.\\d+", candidate):
+                candidate_tuple = parse_version(candidate)
+                if candidate_tuple < version_tuple:
+                    candidates.append((candidate_tuple, ref))
+        if candidates:
+            _, previous_ref = max(candidates)
+            previous_values = read_properties(
+                git("show", f"{previous_ref}:version.properties")
+            )
+            branch_previous = (
+                previous_values.get("versionName", ""),
+                int(previous_values.get("versionCode", "0")),
+            )
+
     if before and not re.fullmatch(r"0+", before):
         changed = set(git("diff", "--name-only", before, head).splitlines())
         product_changed = {
@@ -148,18 +171,22 @@ def main() -> None:
         if version_changed:
             previous_version = property_from_git(before, "versionName")
             previous_code = int(property_from_git(before, "versionCode"))
-            old_tuple = parse_version(previous_version)
-            expected = (old_tuple[0], old_tuple[1], old_tuple[2] + 1)
-            if version_tuple != expected:
-                fail(
-                    f"Version must advance one patch step from {previous_version} "
-                    f"to {expected[0]}.{expected[1]}.{expected[2]}; got {version}."
-                )
-            if version_code != previous_code + 1:
-                fail(
-                    f"versionCode must advance from {previous_code} "
-                    f"to {previous_code + 1}; got {version_code}."
-                )
+            branch_previous = (previous_version, previous_code)
+
+    if branch_previous:
+        previous_version, previous_code = branch_previous
+        old_tuple = parse_version(previous_version)
+        expected = (old_tuple[0], old_tuple[1], old_tuple[2] + 1)
+        if version_tuple != expected:
+            fail(
+                f"Version must advance one patch step from {previous_version} "
+                f"to {expected[0]}.{expected[1]}.{expected[2]}; got {version}."
+            )
+        if version_code != previous_code + 1:
+            fail(
+                f"versionCode must advance from {previous_code} "
+                f"to {previous_code + 1}; got {version_code}."
+            )
 
     validate_release_history(version, version_code, branch.startswith("release/"))
     print(
