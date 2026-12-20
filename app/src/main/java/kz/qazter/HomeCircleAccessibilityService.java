@@ -414,7 +414,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private void checkForQazTerUpdate(boolean force) {
         if (serviceDestroyed) return;
         // The side-by-side diagnostic APK must not download production releases.
-        if (BuildConfig.APPLICATION_ID.endsWith(".diagnostic")) return;
+        if (BuildConfig.IS_DIAGNOSTIC_BUILD) return;
 
         long now = SystemClock.elapsedRealtime();
         if (updateCheckInProgress) {
