@@ -433,15 +433,16 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     }
 
     private void replayGesture(Path path, long durationMs) {
+        Path replayCopy = path == null ? null : new Path(path);
         hideOverlay();
-        if (path == null || !homeForeground || !isDefaultHomeInForeground()) {
+        if (replayCopy == null || !homeForeground || !isDefaultHomeInForeground()) {
             scheduleOverlaySync();
             return;
         }
 
         long duration = Math.max(60L, Math.min(10000L, durationMs));
         GestureDescription.StrokeDescription stroke =
-                new GestureDescription.StrokeDescription(path, 0L, duration);
+                new GestureDescription.StrokeDescription(replayCopy, 0L, duration);
         GestureDescription gesture = new GestureDescription.Builder()
                 .addStroke(stroke)
                 .build();
