@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="112dp"
-    android:minHeight="112dp"
-    android:initialLayout="@layout/qazter_clock_widget"
-    android:resizeMode="none"
-    android:updatePeriodMillis="0"
-    android:widgetCategory="home_screen"
-    android:description="@string/qazter_clock_widget_description" />
