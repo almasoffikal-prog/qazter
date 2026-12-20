@@ -329,14 +329,14 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (now - lastLaunchTime < LAUNCH_COOLDOWN_MS) return;
         lastLaunchTime = now;
 
-        homeForeground = false;
-        hideClockOverlay();
-
+        // Keep the clock overlay covering the Launcher until MainActivity's window appears.
+        // The window-state event will remove it, avoiding a flash of the Home Screen.
         Intent intent = new Intent(this, MainActivity.class);
         intent.putExtra(MainActivity.EXTRA_OPEN_TERMINAL, true);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         try {
             startActivity(intent);
         } catch (RuntimeException ignored) {

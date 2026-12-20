@@ -40,6 +40,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Keep the Launcher hidden behind a solid black window during startup.
+        getWindow().setWindowAnimations(0);
+        getWindow().setBackgroundDrawableResource(android.R.color.black);
+        overridePendingTransition(0, 0);
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(Color.BLACK);
 
@@ -235,6 +239,8 @@ public final class MainActivity extends Activity {
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.BLACK);
+        // The HTML contains a Home Screen mock-up; never expose it while loading.
+        webView.setVisibility(View.INVISIBLE);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         setContentView(webView);
 
@@ -268,7 +274,7 @@ public final class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                showTerminalOnly();
+                showTerminalOnly(view);
             }
 
             @Override
@@ -295,17 +301,16 @@ public final class MainActivity extends Activity {
      * The Android-like home screen inside the HTML is a reference mock-up,
      * not a real Launcher. Show only the approved terminal UI.
      */
-    private void showTerminalOnly() {
+    private void showTerminalOnly(WebView target) {
         String script =
                 "(function() {" +
-                "  var hidden = ['#wallpaper','#search','#app1','#app2','#app3','#app4'," +
-                "                '#dock1','#dock2','#dock3','#dock4'];" +
-                "  hidden.forEach(function(selector) {" +
-                "    var node = document.querySelector(selector);" +
-                "    if (node) node.style.setProperty('display','none','important');" +
-                "  });" +
                 "  var screen = document.getElementById('screen');" +
-                "  if (screen) screen.style.setProperty('background','#000','important');" +
+                "  if (screen) {" +
+                "    screen.style.setProperty('background','#000','important');" +
+                "    Array.prototype.forEach.call(screen.children, function(child) {" +
+                "      if (child.id !== 'terminal') child.style.setProperty('display','none','important');" +
+                "    });" +
+                "  }" +
                 "  var terminal = document.getElementById('terminal');" +
                 "  if (terminal) terminal.classList.add('open');" +
                 "  var close = document.getElementById('close');" +
@@ -315,7 +320,13 @@ public final class MainActivity extends Activity {
                 "    window.AndroidBridge.closeApp();" +
                 "  }, true);" +
                 "})();";
-        webView.evaluateJavascript(script, null);
+        target.evaluateJavascript(script, result -> {
+            // Reveal the WebView only after the terminal is open and the mock Home Screen is hidden.
+            if (webView == target && !isFinishing()) {
+                target.setVisibility(View.VISIBLE);
+                target.requestFocus();
+            }
+        });
     }
 
     private void enqueueDownload(
