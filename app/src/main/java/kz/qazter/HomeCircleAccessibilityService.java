@@ -157,6 +157,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         try {
             source = event.getSource();
             if (source == null || !source.isEditable() || source.isPassword()) return;
+            if (!isRecognizedSearchField(source, packageName)) return;
 
             CharSequence currentText = source.getText();
             if (currentText == null || currentText.length() == 0) {
@@ -169,8 +170,6 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                     || !"qazter".equals(currentText.toString().trim().toLowerCase(Locale.ROOT))) {
                 return;
             }
-            if (!isRecognizedSearchField(source, packageName)) return;
-
             long now = SystemClock.elapsedRealtime();
             if (now - lastSearchRecoveryTime < 3500L) return;
             lastSearchRecoveryTime = now;
