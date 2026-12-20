@@ -69,6 +69,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setBackgroundDrawableResource(android.R.color.black);
+        getWindow().setWindowAnimations(0);
+        overridePendingTransition(0, 0);
         registerApkDownloadReceiver();
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(Color.BLACK);
@@ -291,6 +294,7 @@ public final class MainActivity extends Activity {
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.BLACK);
+        webView.setVisibility(View.INVISIBLE);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         setContentView(webView);
 
@@ -324,7 +328,7 @@ public final class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                showTerminalOnly();
+                showTerminalOnly(view);
             }
 
             @Override
@@ -351,7 +355,9 @@ public final class MainActivity extends Activity {
      * The Android-like home screen inside the HTML is a reference mock-up,
      * not a real Launcher. Show only the approved terminal UI.
      */
-    private void showTerminalOnly() {
+    private void showTerminalOnly(WebView target) {
+        if (target == null || target != webView) return;
+
         String script =
                 "(function() {" +
                 "  var hidden = ['#wallpaper','#search','#app1','#app2','#app3','#app4'," +
@@ -371,7 +377,14 @@ public final class MainActivity extends Activity {
                 "    window.AndroidBridge.closeApp();" +
                 "  }, true);" +
                 "})();";
-        webView.evaluateJavascript(script, null);
+        target.evaluateJavascript(script, value -> {
+            if (target != webView || isFinishing()) return;
+            target.postVisualStateCallback(System.nanoTime(), requestId -> {
+                if (target == webView && !isFinishing()) {
+                    target.setVisibility(View.VISIBLE);
+                }
+            });
+        });
     }
 
     private void enqueueDownload(
