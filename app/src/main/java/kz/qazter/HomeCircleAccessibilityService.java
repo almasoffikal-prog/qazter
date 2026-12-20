@@ -83,6 +83,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private long lastLaunchTime;
     private long lastSearchRecoveryTime;
     private long lastHomeEventTime;
+    private final Runnable launcherHideRetry = () -> {
+        if (isQazterAccessibilityEnabled()) setLauncherIconVisible(false);
+    };
 
     @Override
     protected void onServiceConnected() {
@@ -98,7 +101,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             setServiceInfo(info);
         }
 
-        syncLauncherIconVisibility();
+        setLauncherIconVisible(false);
+        mainHandler.removeCallbacks(launcherHideRetry);
+        mainHandler.postDelayed(launcherHideRetry, 450L);
+        mainHandler.postDelayed(launcherHideRetry, 1250L);
         setHomeForeground(isDefaultHomeInForeground());
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -277,28 +283,41 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     }
 
     private boolean isQazterAccessibilityEnabled() {
+        if (Settings.Secure.getInt(
+                getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) {
+            return false;
+        }
+
         String enabledServices = Settings.Secure.getString(
                 getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (enabledServices == null || enabledServices.isEmpty()) return false;
+        if (enabledServices == null || enabledServices.trim().isEmpty()) return false;
 
-        String expected = new ComponentName(
-                this, HomeCircleAccessibilityService.class).flattenToString();
-        for (String component : enabledServices.split(":")) {
-            if (expected.equalsIgnoreCase(component)) return true;
+        String expectedClass = HomeCircleAccessibilityService.class.getName();
+        for (String entry : enabledServices.split(":")) {
+            ComponentName component = ComponentName.unflattenFromString(entry.trim());
+            if (component != null
+                    && getPackageName().equalsIgnoreCase(component.getPackageName())
+                    && expectedClass.equalsIgnoreCase(component.getClassName())) {
+                return true;
+            }
         }
         return false;
     }
 
     private void setLauncherIconVisible(boolean visible) {
-        ComponentName launcherAlias = new ComponentName(this, "kz.qazter.QazTerLauncher");
-        int state = visible
-                ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        ComponentName launcherAlias =
+                new ComponentName(this, "kz.qazter.QazTerLauncher");
+        int desiredState = visible
+                ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                 : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
         try {
-            getPackageManager().setComponentEnabledSetting(
-                    launcherAlias, state, PackageManager.DONT_KILL_APP);
+            int currentState = getPackageManager().getComponentEnabledSetting(launcherAlias);
+            if (currentState != desiredState) {
+                getPackageManager().setComponentEnabledSetting(
+                        launcherAlias, desiredState, PackageManager.DONT_KILL_APP);
+            }
         } catch (RuntimeException ignored) {
-            // Icon visibility does not change the Accessibility permission state.
+            // MainActivity also enforces the component state on its next launch.
         }
     }
 
@@ -306,7 +325,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         setLauncherIconVisible(!isQazterAccessibilityEnabled());
     }
 
-    private void setHomeForeground(boolean isHome) {
+        private void setHomeForeground(boolean isHome) {
         if (homeForeground == isHome) {
             if (isHome) scheduleOverlaySync();
             else hideLaunchCover();
@@ -819,7 +838,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent intent) {
         hideOverlay();
-        syncLauncherIconVisibility();
+        mainHandler.removeCallbacks(launcherHideRetry);
+        // The secure settings list can update just after this callback.
+        // The Accessibility service is unbound, so restore the Launcher entry directly.
+        setLauncherIconVisible(true);
         return super.onUnbind(intent);
     }
 
@@ -827,7 +849,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     public void onDestroy() {
         hideOverlay();
         mainHandler.removeCallbacksAndMessages(null);
-        syncLauncherIconVisibility();
+        if (!isQazterAccessibilityEnabled()) setLauncherIconVisible(true);
         super.onDestroy();
     }
 

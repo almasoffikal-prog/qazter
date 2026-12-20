@@ -45,6 +45,8 @@ public final class MainActivity extends Activity {
     private static final String KEY_INSTALL_NAME = "pending_install_name";
     private static final String KEY_WAITING_INSTALL_ACCESS = "waiting_install_access";
     private static final String KEY_INSTALL_DOWNLOAD_ID = "install_download_id";
+    private static final String KEY_WAITING_UNINSTALL = "waiting_onay_uninstall";
+    private static final int ONAY_UNINSTALL_REQUEST = 7406;
     private static final String APK_MIME = "application/vnd.android.package-archive";
     private static final String ONAY_PACKAGE_NAME = "kz.onay.demo";
     private static final String ONAY_SIGNER_SHA256 =
@@ -97,6 +99,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumePendingApkInstallPermission();
+        resumePendingOnayUninstallDecision();
         if (!terminalVisible) {
             syncLauncherIconVisibility();
             if (isGestureServiceEnabled() && !shouldOpenTerminal(getIntent())) {
@@ -269,34 +272,41 @@ public final class MainActivity extends Activity {
         ComponentName launcherAlias =
                 new ComponentName(this, "kz.qazter.QazTerLauncher");
         try {
-            getPackageManager().setComponentEnabledSetting(
-                    launcherAlias,
-                    visible
-                            ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-                            : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    android.content.pm.PackageManager.DONT_KILL_APP
-            );
+            int desiredState = visible
+                    ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+            int currentState = getPackageManager().getComponentEnabledSetting(launcherAlias);
+            if (currentState != desiredState) {
+                getPackageManager().setComponentEnabledSetting(
+                        launcherAlias, desiredState,
+                        android.content.pm.PackageManager.DONT_KILL_APP);
+            }
         } catch (RuntimeException ignored) {
-            // Keep the setup screen available if the launcher cannot be toggled.
+            // The service retries the state change when it connects.
         }
     }
 
     private boolean isGestureServiceEnabled() {
+        if (Settings.Secure.getInt(
+                getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) {
+            return false;
+        }
+
         String enabledServices = Settings.Secure.getString(
-                getContentResolver(),
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        );
+                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         if (TextUtils.isEmpty(enabledServices)) return false;
 
-        String expected = new ComponentName(
-                this,
-                HomeCircleAccessibilityService.class
-        ).flattenToString();
-
+        String expectedClass = HomeCircleAccessibilityService.class.getName();
         TextUtils.SimpleStringSplitter splitter = new TextUtils.SimpleStringSplitter(':');
         splitter.setString(enabledServices);
         while (splitter.hasNext()) {
-            if (expected.equalsIgnoreCase(splitter.next())) return true;
+            ComponentName component =
+                    ComponentName.unflattenFromString(splitter.next().trim());
+            if (component != null
+                    && getPackageName().equalsIgnoreCase(component.getPackageName())
+                    && expectedClass.equalsIgnoreCase(component.getClassName())) {
+                return true;
+            }
         }
         return false;
     }
@@ -516,13 +526,22 @@ public final class MainActivity extends Activity {
      * Returns the installed ONAY state using both its exact package name and
      * the SHA-256 fingerprint of the signing certificate from the store APK.
      */
+    private android.content.pm.PackageInfo getInstalledOnayPackageInfo()
+            throws android.content.pm.PackageManager.NameNotFoundException {
+        int flags = Build.VERSION.SDK_INT >= 28
+                ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+                : android.content.pm.PackageManager.GET_SIGNATURES;
+        return getPackageManager().getPackageInfo(ONAY_PACKAGE_NAME, flags);
+    }
+
+    private long getPackageVersionCode(android.content.pm.PackageInfo info) {
+        if (Build.VERSION.SDK_INT >= 28) return info.getLongVersionCode();
+        return info.versionCode;
+    }
+
     private int inspectInstalledOnayState() {
         try {
-            int flags = Build.VERSION.SDK_INT >= 28
-                    ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
-                    : android.content.pm.PackageManager.GET_SIGNATURES;
-            android.content.pm.PackageInfo info =
-                    getPackageManager().getPackageInfo(ONAY_PACKAGE_NAME, flags);
+            android.content.pm.PackageInfo info = getInstalledOnayPackageInfo();
             return hasTrustedOnaySigner(info)
                     ? ONAY_INSTALLED_TRUSTED
                     : ONAY_INSTALLED_UNTRUSTED;
@@ -533,7 +552,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private boolean hasTrustedOnaySigner(android.content.pm.PackageInfo info) {
+        private boolean hasTrustedOnaySigner(android.content.pm.PackageInfo info) {
         if (info == null || !ONAY_PACKAGE_NAME.equals(info.packageName)) return false;
 
         android.content.pm.Signature[] signers = null;
@@ -562,7 +581,11 @@ public final class MainActivity extends Activity {
      * The package parser reads the archive manifest and signer metadata; a filename
      * or MIME type alone is never treated as proof that the file is ONAY.
      */
-    private boolean verifyDownloadedOnayApk(Uri apkUri) {
+    /**
+     * Parses the downloaded APK's actual manifest and signer. Only the expected
+     * ONAY package and the trusted signing certificate are accepted.
+     */
+    private android.content.pm.PackageInfo readVerifiedDownloadedOnayApk(Uri apkUri) {
         java.io.File verificationFile =
                 new java.io.File(getCacheDir(), "qazter-onay-verify.apk");
         try (
@@ -570,16 +593,17 @@ public final class MainActivity extends Activity {
                 java.io.FileOutputStream output =
                         new java.io.FileOutputStream(verificationFile, false)
         ) {
-            if (input == null) return false;
+            if (input == null) return null;
             byte[] buffer = new byte[32 * 1024];
             long totalBytes = 0L;
             int count;
             while ((count = input.read(buffer)) != -1) {
                 totalBytes += count;
-                if (totalBytes > 40L * 1024L * 1024L) return false;
+                if (totalBytes > 40L * 1024L * 1024L) return null;
                 output.write(buffer, 0, count);
             }
             output.flush();
+            if (totalBytes <= 0L) return null;
 
             int flags = Build.VERSION.SDK_INT >= 28
                     ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
@@ -587,33 +611,21 @@ public final class MainActivity extends Activity {
             android.content.pm.PackageInfo archive =
                     getPackageManager().getPackageArchiveInfo(
                             verificationFile.getAbsolutePath(), flags);
-            return archive != null && hasTrustedOnaySigner(archive);
+            if (archive == null
+                    || !ONAY_PACKAGE_NAME.equals(archive.packageName)
+                    || !hasTrustedOnaySigner(archive)) {
+                return null;
+            }
+            return archive;
         } catch (java.io.IOException | RuntimeException exception) {
-            return false;
+            return null;
         } finally {
             //noinspection ResultOfMethodCallIgnored
             verificationFile.delete();
         }
     }
 
-    private void requestNativeApkInstall(String url, String ignoredFilename) {
-        int installedState = inspectInstalledOnayState();
-        if (installedState == ONAY_INSTALLED_TRUSTED) {
-            Toast.makeText(this, "ONAY қолданбасы орнатылған. Пакет пен қолтаңба расталды.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (installedState == ONAY_INSTALLED_UNTRUSTED) {
-            Toast.makeText(this,
-                    "Қауіпсіздік қатесі: kz.onay.demo пакетінің қолтаңбасы сәйкес емес.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (installedState == ONAY_CHECK_ERROR) {
-            Toast.makeText(this, "ONAY орнатылғанын қауіпсіз тексеру мүмкін болмады.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
+        private void requestNativeApkInstall(String url, String ignoredFilename) {
         if (!isTrustedApkUrl(url)) {
             Toast.makeText(this, "APK сілтемесі QazTer қоймасына сәйкес емес.",
                     Toast.LENGTH_LONG).show();
@@ -625,6 +637,7 @@ public final class MainActivity extends Activity {
         prefs.edit()
                 .putString(KEY_INSTALL_URL, url)
                 .putString(KEY_INSTALL_NAME, "ONAY.apk")
+                .putBoolean(KEY_WAITING_UNINSTALL, false)
                 .apply();
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -655,7 +668,7 @@ public final class MainActivity extends Activity {
         enqueueTrustedApkDownload(url);
     }
 
-    private void resumePendingApkInstallPermission() {
+        private void resumePendingApkInstallPermission() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
 
         android.content.SharedPreferences prefs =
@@ -665,19 +678,6 @@ public final class MainActivity extends Activity {
         String url = prefs.getString(KEY_INSTALL_URL, "");
         prefs.edit().putBoolean(KEY_WAITING_INSTALL_ACCESS, false).apply();
 
-        int installedState = inspectInstalledOnayState();
-        if (installedState == ONAY_INSTALLED_TRUSTED) {
-            prefs.edit().remove(KEY_INSTALL_URL).remove(KEY_INSTALL_NAME).apply();
-            Toast.makeText(this, "ONAY қолданбасы орнатылған. Пакет пен қолтаңба расталды.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (installedState == ONAY_INSTALLED_UNTRUSTED || installedState == ONAY_CHECK_ERROR) {
-            prefs.edit().remove(KEY_INSTALL_URL).remove(KEY_INSTALL_NAME).apply();
-            Toast.makeText(this, "ONAY қауіпсіздік тексерісінен өтпеді. Жүктеу тоқтатылды.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
         if (getPackageManager().canRequestPackageInstalls() && isTrustedApkUrl(url)) {
             enqueueTrustedApkDownload(url);
         } else {
@@ -691,7 +691,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void enqueueTrustedApkDownload(String url) {
+        private void enqueueTrustedApkDownload(String url) {
         if (!isTrustedApkUrl(url)) return;
 
         DownloadManager manager =
@@ -765,22 +765,34 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        Uri apkUri = manager.getUriForDownloadedFile(completedId);
-        String mimeType = manager.getMimeTypeForDownloadedFile(completedId);
-        if (apkUri == null || (mimeType != null
-                && !APK_MIME.equalsIgnoreCase(mimeType))) {
-            prefs.edit().remove(KEY_INSTALL_DOWNLOAD_ID).apply();
-            Toast.makeText(this,
-                    "Жүктелген файл APK ретінде расталмады.",
+        processDownloadedOnayApk(completedId);
+    }
+
+    private void processDownloadedOnayApk(long downloadId) {
+        DownloadManager manager =
+                (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        if (manager == null) {
+            Toast.makeText(this, "Android жүктеу қызметі қолжетімсіз.",
                     Toast.LENGTH_LONG).show();
             return;
         }
 
-        if (!verifyDownloadedOnayApk(apkUri)) {
-            manager.remove(completedId);
-            prefs.edit().remove(KEY_INSTALL_DOWNLOAD_ID).apply();
+        Uri apkUri = manager.getUriForDownloadedFile(downloadId);
+        String mimeType = manager.getMimeTypeForDownloadedFile(downloadId);
+        if (apkUri == null || (mimeType != null
+                && !APK_MIME.equalsIgnoreCase(mimeType))) {
+            Toast.makeText(this, "Жүктелген файл APK ретінде расталмады.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        android.content.pm.PackageInfo archive = readVerifiedDownloadedOnayApk(apkUri);
+        if (archive == null) {
+            manager.remove(downloadId);
+            getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE)
+                    .edit().remove(KEY_INSTALL_DOWNLOAD_ID).apply();
             Toast.makeText(this,
-                    "APK тексерістен өтпеді: пакет атауы немесе SHA-256 қолтаңбасы сәйкес емес. Орнату бұғатталды.",
+                    "APK тексерістен өтпеді: пакет атауы немесе сенімді SHA-256 қолтаңбасы сәйкес емес.",
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -793,14 +805,117 @@ public final class MainActivity extends Activity {
             return;
         }
 
+        int installedState = inspectInstalledOnayState();
+        if (installedState == ONAY_CHECK_ERROR) {
+            Toast.makeText(this,
+                    "Орнатылған ONAY нұсқасын тексеру мүмкін болмады. Қайта көріңіз.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        if (installedState == ONAY_INSTALLED_UNTRUSTED) {
+            openOnayUninstallConfirmation(downloadId);
+            return;
+        }
+
+        if (installedState == ONAY_INSTALLED_TRUSTED) {
+            try {
+                android.content.pm.PackageInfo installed = getInstalledOnayPackageInfo();
+                long installedVersion = getPackageVersionCode(installed);
+                long downloadedVersion = getPackageVersionCode(archive);
+                if (downloadedVersion <= installedVersion) {
+                    String message = downloadedVersion == installedVersion
+                            ? "ONAY-дың осы нұсқасы орнатылған. Жаңарту қажет емес."
+                            : "Жүктелген ONAY нұсқасы телефондағы нұсқадан ескі. Орнату тоқтатылды.";
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                    return;
+                }
+            } catch (android.content.pm.PackageManager.NameNotFoundException exception) {
+                Toast.makeText(this,
+                        "Орнатылған ONAY нұсқасын оқу мүмкін болмады. Қайта көріңіз.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+
+        launchOnayPackageInstaller(apkUri);
+    }
+
+    private void openOnayUninstallConfirmation(long downloadId) {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE);
+        prefs.edit()
+                .putBoolean(KEY_WAITING_UNINSTALL, true)
+                .putLong(KEY_INSTALL_DOWNLOAD_ID, downloadId)
+                .apply();
+
+        try {
+            Intent uninstallIntent = new Intent(
+                    Intent.ACTION_UNINSTALL_PACKAGE,
+                    Uri.parse("package:" + ONAY_PACKAGE_NAME)
+            );
+            uninstallIntent.putExtra(Intent.EXTRA_RETURN_RESULT, true);
+            startActivityForResult(uninstallIntent, ONAY_UNINSTALL_REQUEST);
+            Toast.makeText(this,
+                    "ONAY қолтаңбасы сәйкес емес. Android ашқан өшіру бетінен ескі ONAY-ды өшіріңіз.",
+                    Toast.LENGTH_LONG).show();
+        } catch (RuntimeException exception) {
+            prefs.edit().putBoolean(KEY_WAITING_UNINSTALL, false).apply();
+            Toast.makeText(this,
+                    "ONAY өшіру бетін ашу мүмкін болмады. Баптаулар → Қолданбалар → ONAY арқылы өшіріңіз.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void resumePendingOnayUninstallDecision() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE);
+        if (!prefs.getBoolean(KEY_WAITING_UNINSTALL, false)) return;
+
+        int state = inspectInstalledOnayState();
+        if (state == ONAY_CHECK_ERROR) {
+            Toast.makeText(this,
+                    "ONAY өшірілгенін тексеру мүмкін болмады. Қайта ашып тексеріңіз.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        long downloadId = prefs.getLong(KEY_INSTALL_DOWNLOAD_ID, -1L);
+        prefs.edit().putBoolean(KEY_WAITING_UNINSTALL, false).apply();
+
+        if (state != ONAY_NOT_INSTALLED) {
+            Toast.makeText(this,
+                    "ONAY өшірілмеді немесе өшіру тоқтатылды. Жаңа APK орнатылған жоқ.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        if (downloadId <= 0L) {
+            Toast.makeText(this,
+                    "ONAY өшірілді, бірақ жүктелген APK табылмады. Орнату командасын қайта орындаңыз.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        Toast.makeText(this,
+                "Ескі ONAY өшірілді. Жаңа нұсқаны орнату ашылады.",
+                Toast.LENGTH_LONG).show();
+        processDownloadedOnayApk(downloadId);
+    }
+
+    private void launchOnayPackageInstaller(Uri apkUri) {
+        if (apkUri == null) {
+            Toast.makeText(this, "APK файлы табылмады. Қайта жүктеңіз.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         try {
             Intent installIntent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
             installIntent.setDataAndType(apkUri, APK_MIME);
             installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(installIntent);
-            prefs.edit().remove(KEY_INSTALL_DOWNLOAD_ID).apply();
             Toast.makeText(this,
-                    "Android орнатқышы ашылды. Орнатуды жүйелік терезеде растаңыз.",
+                    "Android орнатқышы ашылды. Жаңа нұсқаны орнатуды растаңыз.",
                     Toast.LENGTH_LONG).show();
         } catch (RuntimeException exception) {
             Toast.makeText(this,
@@ -809,7 +924,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void openExternalLink(Uri uri) {
+        private void openExternalLink(Uri uri) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, uri));
         } catch (Exception ignored) {
@@ -944,10 +1059,6 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public String installApk(String url, String filename) {
             if (!isTrustedApkUrl(url)) return "untrusted_url";
-            int installedState = inspectInstalledOnayState();
-            if (installedState == ONAY_INSTALLED_TRUSTED) return "already_installed";
-            if (installedState == ONAY_INSTALLED_UNTRUSTED) return "signature_mismatch";
-            if (installedState == ONAY_CHECK_ERROR) return "check_unavailable";
             boolean permissionRequired = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     && !getPackageManager().canRequestPackageInstalls();
             runOnUiThread(() -> requestNativeApkInstall(url, filename));
@@ -955,7 +1066,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    @Override
+        @Override
     protected void onPause() {
         if (webView != null) webView.onPause();
         super.onPause();
