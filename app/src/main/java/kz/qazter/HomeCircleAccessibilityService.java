@@ -37,6 +37,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private TouchInteractionController touchController;
     private String homePackageName;
     private boolean trackingHomeGesture;
+    private boolean captureModeEnabled;
     private long gestureStartTime;
     private long lastLaunchTime;
     private float density = 1.0f;
@@ -55,8 +56,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
         AccessibilityServiceInfo info = getServiceInfo();
         if (info != null) {
-            info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
-                    | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+            info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+            info.flags &= ~AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
             setServiceInfo(info);
         }
 
@@ -77,14 +78,44 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                         }
                     }
                 });
+
+        updateTouchCaptureMode(isDefaultHomeInForeground());
     }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (homePackageName == null
-                || (event != null && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) {
-            homePackageName = resolveDefaultHomePackage();
+        if (homePackageName == null) homePackageName = resolveDefaultHomePackage();
+        if (event == null) return;
+
+        int type = event.getEventType();
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            CharSequence packageName = event.getPackageName();
+            boolean homeForeground = packageName != null
+                    ? homePackageName != null && homePackageName.contentEquals(packageName)
+                    : isDefaultHomeInForeground();
+            updateTouchCaptureMode(homeForeground);
         }
+    }
+
+    private void updateTouchCaptureMode(boolean enable) {
+        if (Build.VERSION.SDK_INT < 33 || captureModeEnabled == enable) return;
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info == null) return;
+
+        int flags = info.flags | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        if (enable) {
+            flags |= AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
+        } else {
+            flags &= ~AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
+            trackingHomeGesture = false;
+            points.clear();
+        }
+        if (flags != info.flags) {
+            info.flags = flags;
+            setServiceInfo(info);
+        }
+        captureModeEnabled = enable;
     }
 
     @Override
@@ -144,8 +175,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             trackingHomeGesture = false;
             if (clockwiseCircle) {
                 points.clear();
-                consumeCompletedCircle();
                 launchTerminal();
+            } else if (isTapGesture(points)) {
+                points.clear();
+                performNormalClick();
             } else {
                 replayCapturedGesture();
                 points.clear();
@@ -244,15 +277,28 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 && pathLength > 100f * density;
     }
 
-    private void consumeCompletedCircle() {
+    private boolean isTapGesture(List<PointF> samples) {
+        if (samples.isEmpty()) return false;
+        float pathLength = 0f;
+        for (int i = 1; i < samples.size(); i++) {
+            PointF a = samples.get(i - 1);
+            PointF b = samples.get(i);
+            pathLength += (float) Math.hypot(b.x - a.x, b.y - a.y);
+        }
+        return pathLength < 18f * density;
+    }
+
+    private void performNormalClick() {
         if (touchController == null) return;
         try {
-            // Convert the recognized Home gesture to touch exploration so the
-            // same circle is not also interpreted as a tap/swipe by the launcher.
-            touchController.requestTouchExploration();
+            long duration = SystemClock.uptimeMillis() - gestureStartTime;
+            if (duration >= android.view.ViewConfiguration.getLongPressTimeout()) {
+                touchController.performLongClickAndStartDrag();
+            } else {
+                touchController.performClick();
+            }
         } catch (IllegalStateException ignored) {
-            // The completed gesture has already been classified; still launch
-            // only after the active-window check above succeeded.
+            // Never request touch exploration as a fallback.
         }
     }
 
