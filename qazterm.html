@@ -1,12 +1,5 @@
 <!DOCTYPE html>
 <html lang="kk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>QAZTERM Terminal</title>
-<script>
-(function () {
-  if (location.search.indexOf('native=1') !== -1) {
-    document.documentElement.classList.add('native-terminal');
-  }
-})();
-</script>
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-family:Arial,sans-serif;touch-action:none}
 #screen{position:relative;width:100%;height:100dvh;overflow:hidden;background:#c8ae7d}#wallpaper{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;user-select:none}
@@ -14,14 +7,6 @@
 #app1,#app2,#app3,#app4{position:absolute;top:65.5%;height:13%;width:24%;z-index:2;background:transparent;border:0}#app1{left:1%}#app2{left:25%}#app3{left:49%}#app4{left:73%}
 #dock1,#dock2,#dock3,#dock4{position:absolute;top:85%;height:11%;width:23%;z-index:2;background:transparent;border:0}#dock1{left:1%}#dock2{left:25%}#dock3{left:49%}#dock4{left:73%}
 #terminal{position:absolute;inset:0;display:none;z-index:5;background:#000;color:#00ed66;font-family:Consolas,"Courier New",monospace}#terminal.open{display:flex;flex-direction:column}
-html.native-terminal #wallpaper,
-html.native-terminal #search,
-html.native-terminal #app1,html.native-terminal #app2,
-html.native-terminal #app3,html.native-terminal #app4,
-html.native-terminal #dock1,html.native-terminal #dock2,
-html.native-terminal #dock3,html.native-terminal #dock4{display:none!important}
-html.native-terminal #screen{background:#000!important}
-html.native-terminal #terminal{display:flex!important;flex-direction:column}
 .term-frame{position:absolute;inset:7px 8px;border:3px solid #00e95c;border-radius:25px;box-shadow:0 0 9px #00ff62,inset 0 0 18px #00a83e;display:flex;flex-direction:column;overflow:hidden;background:rgba(0,0,0,.98)}
 .term-header{height:86px;min-height:68px;display:flex;align-items:center;padding:0 8px 0 22px;border-bottom:3px solid #00df55;gap:18px}.prompt-icon{font-size:clamp(30px,5vw,56px);font-weight:bold;line-height:1}.term-title{font-size:clamp(22px,4.3vw,48px);font-weight:bold;letter-spacing:1px;white-space:nowrap;text-shadow:0 0 12px #00e95c}
 #close{margin-left:auto;height:68px;min-width:145px;padding:0 18px;border:2px solid #087d45;border-radius:20px;background:#07130d;color:#eee;font:clamp(19px,3vw,34px) Arial,sans-serif;cursor:pointer}#close span{font-size:1.2em;margin-left:10px}
@@ -392,11 +377,6 @@ async function runCommand(raw){
  print('qazterm $ '+cmd,'line dim');
  const parts=cmd.split(/\s+/),name=parts[0].toLowerCase(),arg=parts.slice(1).join(' ');
  switch(name){
- case 'аймақ':case 'аймақтаңдау':
-  if(!window.AndroidBridge||typeof window.AndroidBridge.configureGestureArea!=='function'){print('Аймақты таңдау үшін Android көпірі қолжетімсіз.','line white');break;}
-  {const result=window.AndroidBridge.configureGestureArea();if(result==='picker'){print('Home Screen-де белгішелер тимейтін бос орынды таңдаңыз.','line white');}else if(result==='accessibility'){print('Android баптауында QazTer Accessibility қызметін қосыңыз. Қайтып келгенде аймақ таңдау ашылады.','line white');}else{print('Аймақ таңдау сұранысы орындалмады.','line white');}}
-  break;
-
  case 'орнат':case 'орнату':await installApp(arg||'оңай');break;
  case 'тест':
   try{const apps=await getApps();print('QAZTERM App Store API: байланыс бар.','line white');print('Қоймадағы қолданбалар: '+apps.length);apps.forEach(a=>print(a.name+' ('+a.slug+')'));print('Орнату командасы: орнату оңай');}catch(e){print('API қатесі: '+(e.message||String(e)),'line white')}
