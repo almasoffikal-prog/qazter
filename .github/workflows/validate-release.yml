@@ -1,0 +1,42 @@
+name: Validate QazTer release version
+
+on:
+  push:
+    branches:
+      - "release/**"
+    paths:
+      - "app/**"
+      - "qazterm.html"
+      - "qazter_logo*"
+      - "version.properties"
+      - "README.md"
+      - "CHANGELOG.md"
+      - "VERSIONING.md"
+      - "scripts/**"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Check version and release metadata
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch all release branches and tags
+        run: |
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
+          git fetch origin --tags --force
+
+      - name: Validate version, changelog, branch and versionCode
+        env:
+          QAZTER_BRANCH: ${{ github.ref_name }}
+          QAZTER_BEFORE: ${{ github.event.before }}
+          QAZTER_SHA: ${{ github.sha }}
+        run: python3 scripts/validate_version.py
