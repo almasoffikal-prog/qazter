@@ -96,6 +96,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private boolean updateCheckRequested;
     private View updateBannerView;
     private String shownUpdateVersion;
+    private String shownUpdateState;
     private boolean serviceDestroyed;
     private final Runnable updateCheckLoop = new Runnable() {
         @Override public void run() {
@@ -452,6 +453,14 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
             if (result.successful) {
                 latestQazTerUpdate = result.release;
+                if (latestQazTerUpdate != null) {
+                    // Download the signed APK in QazTer itself as soon as a release is found.
+                    QazTerUpdateManager.downloadRelease(
+                            getApplicationContext(), latestQazTerUpdate, downloadResult -> {
+                                if (serviceDestroyed) return;
+                                if (homeForeground && isDefaultHomeInForeground()) syncUpdateBanner();
+                            });
+                }
                 if (homeForeground && isDefaultHomeInForeground()) syncUpdateBanner();
                 else hideUpdateBanner();
             } else if (homeForeground && isDefaultHomeInForeground()) {
@@ -476,7 +485,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         }
 
         String version = latestQazTerUpdate.versionName;
-        if (updateBannerView != null && version.equals(shownUpdateVersion)) return;
+        String downloadState = QazTerUpdateManager.getDownloadState(this, version);
+        if (updateBannerView != null && version.equals(shownUpdateVersion)
+                && downloadState.equals(shownUpdateState)) return;
         hideUpdateBanner();
 
         LinearLayout banner = new LinearLayout(this);
@@ -501,7 +512,17 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         banner.addView(heading);
 
         TextView details = new TextView(this);
-        details.setText("Жаңа нұсқа  " + version + "     ·     Орнату үшін басыңыз");
+        String detailText;
+        if (QazTerUpdateManager.DOWNLOAD_READY.equals(downloadState)) {
+            detailText = "Жаңа нұсқа " + version + " · APK дайын. Орнату үшін басыңыз";
+        } else if (QazTerUpdateManager.DOWNLOAD_RUNNING.equals(downloadState)) {
+            detailText = "Жаңа нұсқа " + version + " · APK автоматты жүктеліп жатыр…";
+        } else if (QazTerUpdateManager.DOWNLOAD_FAILED.equals(downloadState)) {
+            detailText = "Жаңа нұсқа " + version + " · Жүктеу қайта орындалады";
+        } else {
+            detailText = "Жаңа нұсқа " + version + " · APK дайындалып жатыр…";
+        }
+        details.setText(detailText);
         details.setTextColor(Color.WHITE);
         details.setTextSize(13);
         LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
@@ -528,6 +549,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             windowManager.addView(banner, params);
             updateBannerView = banner;
             shownUpdateVersion = version;
+            shownUpdateState = downloadState;
         } catch (RuntimeException ignored) {
             updateBannerView = null;
             shownUpdateVersion = null;
@@ -561,6 +583,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         }
         updateBannerView = null;
         shownUpdateVersion = null;
+        shownUpdateState = null;
     }
 
     @SuppressWarnings("deprecation")
