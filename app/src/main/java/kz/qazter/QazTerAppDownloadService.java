@@ -93,7 +93,11 @@ public final class QazTerAppDownloadService extends Service {
                 synchronized (QazTerAppDownloadService.this) {
                     running = false;
                 }
-                stopForeground(STOP_FOREGROUND_REMOVE);
+                if (Build.VERSION.SDK_INT >= 24) {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                } else {
+                    stopForeground(true);
+                }
                 stopSelfResult(startId);
             }
         });
@@ -147,7 +151,7 @@ public final class QazTerAppDownloadService extends Service {
                 throw new SecurityException("APK жүктеу қауіпсіз HTTPS байланысында орындалмады.");
             }
 
-            total = connection.getContentLengthLong();
+            total = connection.getContentLength();
             if (total > MAX_APK_BYTES) {
                 throw new IllegalStateException("APK өлшемі рұқсат етілген шектен үлкен.");
             }
