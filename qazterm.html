@@ -445,7 +445,7 @@ async function installApp(query=''){
  }
 }
 
-function runCommand(raw){
+async function runCommand(raw){
  const cmd=raw.trim();if(!cmd)return;
  print('qazterm $ '+cmd,'line dim');
  const parts=cmd.split(/\s+/),name=parts[0].toLowerCase(),arg=parts.slice(1).join(' ');
