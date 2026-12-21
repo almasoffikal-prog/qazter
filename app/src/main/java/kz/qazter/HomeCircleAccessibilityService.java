@@ -274,16 +274,21 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             String resolved = resolveDefaultHomePackage();
             if (resolved != null) homePackageName = resolved;
 
-            String currentSignature = getCurrentHomePageSignature();
-            if (isSelectedHomePage(currentSignature)) {
+            if (isDefaultHomeInForeground()) {
+                // Establish the Home foreground state before checking the selected
+                // page. Otherwise a just-closed picker can leave a false state until
+                // a later screen lock/unlock event updates it.
                 homeForeground = true;
-                showGestureOverlay(
-                        prefs.getFloat(KEY_AREA_X, 0.5f),
-                        prefs.getFloat(KEY_AREA_Y, 0.55f));
-                if (overlayAttached && overlayView instanceof GestureOverlayView
-                        && overlayView.isAttachedToWindow()) {
-                    savedAreaActivationAttempts = 0;
-                    return;
+                String currentSignature = getCurrentHomePageSignature();
+                if (isSelectedHomePage(currentSignature)) {
+                    showGestureOverlay(
+                            prefs.getFloat(KEY_AREA_X, 0.5f),
+                            prefs.getFloat(KEY_AREA_Y, 0.55f));
+                    if (overlayAttached && overlayView instanceof GestureOverlayView
+                            && overlayView.isAttachedToWindow()) {
+                        savedAreaActivationAttempts = 0;
+                        return;
+                    }
                 }
             }
         }
