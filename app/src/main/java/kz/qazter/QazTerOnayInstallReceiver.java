@@ -42,18 +42,12 @@ public final class QazTerOnayInstallReceiver extends BroadcastReceiver {
                 try {
                     context.startActivity(confirmation);
                 } catch (RuntimeException exception) {
-                    String error = "Android орнату терезесін аша алмады.";
-                    prefs.edit().putString("state", "install_failed")
-                            .putString("message", error).apply();
-                    String prefix = "app." + slug + ".";
-                    QazTerAppDownloadService.saveAppState(context, slug, "install_failed",
-                            prefs.getLong(prefix + "downloaded", prefs.getLong("downloaded", 0L)),
-                            prefs.getLong(prefix + "total", prefs.getLong("total", -1L)),
-                            prefs.getString(prefix + "file_path", prefs.getString("file_path", "")),
-                            error);
-                    MainActivity.releaseCatalogInstall(context, slug);
-                    launchTerminal(context);
+                    failInstall(context, prefs, slug, sessionKey,
+                            "Android орнату терезесін аша алмады.");
                 }
+            } else {
+                failInstall(context, prefs, slug, sessionKey,
+                        "Android орнату растау терезесін қайтармады.");
             }
             return;
         }
@@ -78,6 +72,21 @@ public final class QazTerOnayInstallReceiver extends BroadcastReceiver {
                 prefs.getLong(appPrefix + "total", prefs.getLong("total", -1L)),
                 prefs.getString(appPrefix + "file_path", prefs.getString("file_path", "")),
                 finalMessage);
+        MainActivity.releaseCatalogInstall(context, slug);
+        launchTerminal(context);
+    }
+
+    private void failInstall(Context context, SharedPreferences prefs, String slug,
+                             String sessionKey, String error) {
+        String prefix = "app." + slug + ".";
+        prefs.edit().putString("state", "install_failed")
+                .putString("message", error)
+                .remove(sessionKey).apply();
+        QazTerAppDownloadService.saveAppState(context, slug, "install_failed",
+                prefs.getLong(prefix + "downloaded", prefs.getLong("downloaded", 0L)),
+                prefs.getLong(prefix + "total", prefs.getLong("total", -1L)),
+                prefs.getString(prefix + "file_path", prefs.getString("file_path", "")),
+                error);
         MainActivity.releaseCatalogInstall(context, slug);
         launchTerminal(context);
     }
