@@ -53,6 +53,7 @@ public final class MainActivity extends Activity {
     private static final String KEY_WAITING_UNINSTALL = "waiting_onay_uninstall";
     private static final String KEY_INSTALL_FILE_READY = "onay_install_file_ready";
     private static final String APK_MIME = "application/vnd.android.package-archive";
+    private static final Object CATALOG_INSTALL_LOCK = new Object();
     private static final String ONAY_PACKAGE_NAME = "kz.onay.demo";
     private static final String ONAY_SIGNER_SHA256 =
             "AD798312A375ABF5AA1DB25B7EE73EA0D0AA5E65A054E80DB551AA8B3E43300B";
@@ -672,6 +673,50 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private boolean isCatalogInstallBusyState(String state) {
+        return "pending".equals(state) || "running".equals(state)
+                || "downloaded".equals(state) || "checking".equals(state)
+                || "checking_installed".equals(state) || "permission_required".equals(state)
+                || "awaiting_user".equals(state) || "uninstall_confirmation".equals(state)
+                || "uninstalled".equals(state);
+    }
+
+    private boolean claimCatalogInstall(String slug) {
+        if (!isValidCatalogSlug(slug) || "onay".equals(slug)) return false;
+        synchronized (CATALOG_INSTALL_LOCK) {
+            android.content.SharedPreferences prefs =
+                    QazTerAppDownloadService.preferences(this);
+            boolean busy = prefs.getBoolean("catalog_install_busy", false);
+            String activeSlug = prefs.getString("catalog_install_busy_slug", "");
+            String state = prefs.getString("state", "idle");
+            if (busy && isCatalogInstallBusyState(state)) {
+                return false;
+            }
+            // Recover an abandoned lock only when the saved global state is no longer active.
+            prefs.edit().putBoolean("catalog_install_busy", true)
+                    .putString("catalog_install_busy_slug", slug)
+                    .putLong("catalog_install_started_at", System.currentTimeMillis())
+                    .putString("app_slug", slug)
+                    .commit();
+            return true;
+        }
+    }
+
+    public static void releaseCatalogInstall(android.content.Context context, String slug) {
+        if (context == null) return;
+        synchronized (CATALOG_INSTALL_LOCK) {
+            android.content.SharedPreferences prefs =
+                    QazTerAppDownloadService.preferences(context);
+            String activeSlug = prefs.getString("catalog_install_busy_slug", "");
+            if (slug == null || slug.isEmpty() || slug.equals(activeSlug)) {
+                prefs.edit().putBoolean("catalog_install_busy", false)
+                        .remove("catalog_install_busy_slug")
+                        .remove("catalog_install_started_at")
+                        .commit();
+            }
+        }
+    }
+
     private void setOnayDownloadState(String state, String message) {
         android.content.SharedPreferences prefs = QazTerAppDownloadService.preferences(this);
         prefs.edit().putString("state", state)
@@ -751,12 +796,15 @@ public final class MainActivity extends Activity {
     private void beginCatalogApkInstall(String slug, String url, String filename) {
         if (!isTrustedCatalogApkUrl(url, slug)) {
             setOnayDownloadState("error", "Қолданба APK сілтемесі QazTer каталогына сәйкес емес.");
+            releaseCatalogInstall(this, slug);
             return;
         }
         QazTerAppDownloadService.preferences(this).edit()
                 .putString("app_slug", slug).putString("package_name", "")
                 .putBoolean("catalog_waiting_install_access", false).apply();
-        startCatalogApkDownload(slug, url, filename);
+        if (!startCatalogApkDownload(slug, url, filename)) {
+            releaseCatalogInstall(this, slug);
+        }
     }
 
     private void beginOnayInstall(String url, String filename) {
@@ -859,14 +907,17 @@ public final class MainActivity extends Activity {
         android.content.SharedPreferences prefs = QazTerAppDownloadService.preferences(this);
         if (!prefs.getBoolean("catalog_waiting_install_access", false)) return;
         prefs.edit().putBoolean("catalog_waiting_install_access", false).apply();
+        String slug = prefs.getString("catalog_install_busy_slug", prefs.getString("app_slug", ""));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && !getPackageManager().canRequestPackageInstalls()) {
             setOnayDownloadState("permission_cancelled", "Қолданба APK орнатуға рұқсат берілмеді.");
+            releaseCatalogInstall(this, slug);
             return;
         }
         String path = prefs.getString("file_path", "");
         if (path.isEmpty() || !new java.io.File(path).isFile()) {
             setOnayDownloadState("error", "Орнатуға дайын APK файлы табылмады.");
+            releaseCatalogInstall(this, slug);
             return;
         }
         processDownloadedCatalogApk(new java.io.File(path));
@@ -986,18 +1037,21 @@ public final class MainActivity extends Activity {
     }
 
     private void processDownloadedCatalogApk(java.io.File apkFile) {
+        android.content.SharedPreferences prefs = QazTerAppDownloadService.preferences(this);
+        String activeSlug = prefs.getString("catalog_install_busy_slug", prefs.getString("app_slug", ""));
         if (apkFile == null || !apkFile.isFile() || apkFile.length() <= 0L) {
             setOnayDownloadState("error", "Жүктелген APK файлы табылмады.");
+            releaseCatalogInstall(this, activeSlug);
             return;
         }
         if (apkFile.length() > 150L * 1024L * 1024L) {
             setOnayDownloadState("error", "APK файлының көлемі рұқсат етілген шектен үлкен.");
             return;
         }
-        android.content.SharedPreferences prefs = QazTerAppDownloadService.preferences(this);
-        String slug = prefs.getString("app_slug", "");
+        String slug = prefs.getString("catalog_install_busy_slug", prefs.getString("app_slug", ""));
         if (!isValidCatalogSlug(slug) || "onay".equals(slug)) {
             setOnayDownloadState("error", "Қолданба каталогының slug мәні жарамсыз.");
+            releaseCatalogInstall(this, slug);
             return;
         }
         try {
@@ -1031,6 +1085,7 @@ public final class MainActivity extends Activity {
             } catch (RuntimeException checkFailure) {
                 setOnayDownloadState("check_unavailable",
                         "Телефондағы орнатылған нұсқаны тексеру мүмкін болмады. Қайта әрекет жасап көріңіз.");
+                releaseCatalogInstall(this, slug);
                 return;
             }
 
@@ -1046,6 +1101,7 @@ public final class MainActivity extends Activity {
                                     + " (versionCode " + installedVersionCode
                                     + "). Ескі APK орнатылмайды.";
                     setOnayDownloadState("already_installed", message);
+                    releaseCatalogInstall(this, slug);
                     return;
                 }
             }
@@ -1062,6 +1118,7 @@ public final class MainActivity extends Activity {
                 } catch (RuntimeException exception) {
                     prefs.edit().putBoolean("catalog_waiting_install_access", false).apply();
                     setOnayDownloadState("error", "Android орнату рұқсатын ашу мүмкін болмады.");
+                    releaseCatalogInstall(this, slug);
                 }
                 return;
             }
@@ -1070,6 +1127,7 @@ public final class MainActivity extends Activity {
             setOnayDownloadState("error",
                     exception.getMessage() == null ? "APK пакетін тексеру мүмкін болмады."
                             : exception.getMessage());
+            releaseCatalogInstall(this, slug);
         }
     }
 
@@ -1109,6 +1167,8 @@ public final class MainActivity extends Activity {
             setOnayDownloadState("install_failed",
                     exception.getMessage() == null ? "Android PackageInstaller сессиясын бастай алмады."
                             : exception.getMessage());
+            releaseCatalogInstall(this,
+                    QazTerAppDownloadService.preferences(this).getString("app_slug", ""));
             if (sessionId >= 0 && !committed) {
                 try { installer.abandonSession(sessionId); }
                 catch (RuntimeException ignored) { }
@@ -1326,10 +1386,14 @@ public final class MainActivity extends Activity {
 
     private String installSavedCatalogApk(String slug) {
         if (!isValidCatalogSlug(slug) || "onay".equals(slug)) return "invalid_slug";
+        if (!claimCatalogInstall(slug)) return "busy";
         android.content.SharedPreferences prefs = QazTerAppDownloadService.preferences(this);
         String path = prefs.getString(appStateKey(slug, "file_path"), "");
         java.io.File apk = path.isEmpty() ? null : new java.io.File(path);
-        if (apk == null || !apk.isFile() || apk.length() <= 0L) return "file_missing";
+        if (apk == null || !apk.isFile() || apk.length() <= 0L) {
+            releaseCatalogInstall(this, slug);
+            return "file_missing";
+        }
 
         android.content.SharedPreferences.Editor editor = prefs.edit()
                 .putString("app_slug", slug)
@@ -1490,6 +1554,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public String installCatalogApk(String slug, String url, String filename) {
             if (!isTrustedCatalogApkUrl(url, slug)) return "untrusted_url";
+            if (!claimCatalogInstall(slug)) return "busy";
             setOnayDownloadState("checking_installed", "");
             runOnUiThread(() -> beginCatalogApkInstall(slug, url, filename));
             return "started";
@@ -1507,7 +1572,7 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public String installSavedCatalogApk(String slug) {
-            return installSavedCatalogApk(slug);
+            return MainActivity.this.installSavedCatalogApk(slug);
         }
 
         @JavascriptInterface
