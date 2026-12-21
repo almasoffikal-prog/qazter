@@ -300,8 +300,16 @@ function showAppCard(app,state='Орнатылуда...'){
  const mark=document.createElement('div');mark.className='onay-mark app-generic-mark';
  mark.setAttribute('role','img');mark.setAttribute('aria-label',(app.name||'Қолданба')+' белгішесі');
  const logo=document.createElement('div');logo.className='app-initials';
- const initials=app.icon_key==='whatsapp'?'WA':String(app.name||app.slug||'APP').split(' ').filter(Boolean).slice(0,2).map(part=>Array.from(part)[0]||'').join('').toUpperCase();
- logo.textContent=initials||'APP';mark.appendChild(logo);
+ const initials=String(app.name||app.slug||'APP').split(' ').filter(Boolean).slice(0,2).map(part=>Array.from(part)[0]||'').join('').toUpperCase();
+ logo.textContent=initials||'APP';
+ if(app.icon_key&&app.slug){
+  logo.style.display='none';
+  const image=document.createElement('img');
+  image.alt='';image.loading='lazy';image.decoding='async';
+  image.src=REPOSITORY_URL+'/icon/'+encodeURIComponent(app.slug);
+  image.addEventListener('error',()=>{image.remove();logo.style.display='flex';},{once:true});
+  mark.append(image,logo);
+ }else{mark.appendChild(logo);}
  const info=document.createElement('div');info.className='app-info';
  const title=document.createElement('div');title.className='app-name';title.textContent=app.name||app.slug||'Қолданба';
  const status=document.createElement('div');status.className='app-state';status.textContent=state;
@@ -419,11 +427,8 @@ async function installApp(query=''){
 
 async function installCatalogApp(query=''){
  const typed=String(query||'').trim();
- const normalized=normalize(typed);
- let catalogQuery=typed;
- if(['whatsapp','whatsap','ватсап','ватцап','уатсап'].some(term=>normalized.includes(term)))catalogQuery='whatsapp';
  let apps;
- try{apps=await getApps(catalogQuery)}catch(e){print('Қолданбалар каталогын ашу қатесі: '+(e.message||String(e)),'line white');return;}
+ try{apps=await getApps(typed)}catch(e){print('Қолданбалар каталогын ашу қатесі: '+(e.message||String(e)),'line white');return;}
  if(!apps.length){print('«'+typed+'» атауымен қолданба табылмады.','line white');return;}
  const queryKey=normalize(typed);
  const app=apps.find(item=>normalize(item.slug||'')===queryKey||normalize(item.name||'')===queryKey)||apps[0];
@@ -485,8 +490,8 @@ async function runCommand(raw){
  case 'орнат':case 'орнату':{
    const target=arg||'оңай';
    const key=normalize(target);
-   if(['whatsapp','whatsap','ватсап','ватцап','уатсап'].some(term=>key.includes(term)))await installCatalogApp(target);
-   else await installApp(target);
+   if(['онай','оңай','onay','onai'].includes(key))await installApp(target);
+   else await installCatalogApp(target);
    break;
   }
  case 'тест':
