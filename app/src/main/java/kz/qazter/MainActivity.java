@@ -68,6 +68,7 @@ public final class MainActivity extends Activity {
     private TextView serviceStatus;
     private Button areaButton;
     private boolean terminalVisible;
+    private boolean updateScreenOpened;
     private final Handler launcherHandler = new Handler(Looper.getMainLooper());
     private boolean activityResumed;
     private ContentObserver accessibilitySettingsObserver;
@@ -83,16 +84,22 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Independent update check: do not rely exclusively on Accessibility binding.
+        // Check independently of Accessibility. If the service is off, open the
+        // update screen so the found release is not downloaded silently.
         QazTerUpdateManager.checkForUpdate(getApplicationContext(), result -> {
             if (result.successful && result.release != null) {
-                QazTerUpdateManager.downloadRelease(
-                        getApplicationContext(), result.release, downloadResult -> {
-                            if (!downloadResult.ready) {
-                                android.util.Log.w("QazTerUpdateManager",
-                                        "Startup update download failed: " + downloadResult.message);
-                            }
-                        });
+                if (!isGestureServiceEnabled() && !terminalVisible
+                        && !isFinishing() && !isDestroyed()) {
+                    openUpdateScreenForAvailableRelease();
+                } else {
+                    QazTerUpdateManager.downloadRelease(
+                            getApplicationContext(), result.release, downloadResult -> {
+                                if (!downloadResult.ready) {
+                                    android.util.Log.w("QazTerUpdateManager",
+                                            "Startup update download failed: " + downloadResult.message);
+                                }
+                            });
+                }
             } else if (!result.successful) {
                 android.util.Log.w("QazTerUpdateManager",
                         "Startup update check failed: " + result.error);
@@ -354,6 +361,28 @@ public final class MainActivity extends Activity {
 
     private boolean isGestureServiceEnabled() {
         return LauncherVisibilityController.isAccessibilityPermissionGranted(this);
+    }
+
+    /**
+     * The Home Screen update banner is owned by AccessibilityService.
+     * When that service is disabled, show the full update screen instead.
+     */
+    private void openUpdateScreenForAvailableRelease() {
+        if (updateScreenOpened || terminalVisible || isFinishing() || isDestroyed()
+                || isGestureServiceEnabled()) {
+            return;
+        }
+
+        updateScreenOpened = true;
+        Intent updateIntent = new Intent(this, QazTerUpdateActivity.class);
+        updateIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        try {
+            startActivity(updateIntent);
+        } catch (RuntimeException exception) {
+            updateScreenOpened = false;
+            android.util.Log.w("QazTerUpdateManager",
+                    "Could not open update screen: " + exception.getMessage());
+        }
     }
 
     private void openAccessibilitySettings() {
