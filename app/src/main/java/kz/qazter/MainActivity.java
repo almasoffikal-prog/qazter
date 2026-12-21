@@ -89,7 +89,7 @@ public final class MainActivity extends Activity {
                 || "uninstalled".equals(state) || "uninstall_cancelled".equals(state)
                 || "permission_cancelled".equals(state))) return;
         String message = prefs.getString("message", "");
-        String packageName = "kz.onay";
+        String packageName = prefs.getString("package_name", "kz.onay");
         String event = state;
         final String js = "if(window.onQazterInstallEvent){window.onQazterInstallEvent("
                 + JSONObject.quote(event) + "," + JSONObject.quote(packageName) + ","
@@ -483,9 +483,11 @@ public final class MainActivity extends Activity {
             if (candidate == null || candidate.packageName == null) {
                 throw new IllegalStateException("APK ішінен пакет атауы оқылмады.");
             }
-            if (!expectedPackage.equals(candidate.packageName)) {
+            String requiredPackage = expectedPackage == null ? "" : expectedPackage.trim();
+            if (!requiredPackage.isEmpty() && !requiredPackage.equals(candidate.packageName)) {
                 throw new IllegalStateException("APK пакет атауы сәйкес емес: " + candidate.packageName);
             }
+            pendingInstallPackage = candidate.packageName;
 
             PackageInfo installed = null;
             try {
@@ -628,14 +630,32 @@ public final class MainActivity extends Activity {
          * Package visibility is granted explicitly in AndroidManifest.xml.
          */
         @JavascriptInterface
+        public String startAppDownload(String url, String fileName) {
+            return startDownload(url, fileName, "");
+        }
+
+        @JavascriptInterface
         public String startOnayDownload(String url, String fileName, String expectedPackage) {
+            return startDownload(url, fileName, expectedPackage);
+        }
+
+        private String startDownload(String url, String fileName, String expectedPackage) {
             try {
                 Uri parsed = Uri.parse(url);
-                if (!"https".equalsIgnoreCase(parsed.getScheme())) {
-                    return appDownloadStateJson("error", 0, 0, "APK тек HTTPS арқылы жүктелуі керек.");
+                if (!"https".equalsIgnoreCase(parsed.getScheme())
+                        || !"qazterm-app-store.jjjjjjjjjjjjjjae.workers.dev".equalsIgnoreCase(parsed.getHost())) {
+                    return appDownloadStateJson("error", 0, 0,
+                            "Қолданба тек QazTer HTTPS қоймасынан жүктелуі керек.");
                 }
                 long id = System.currentTimeMillis();
                 QazTerDownloadService.saveState(MainActivity.this, id, "pending", 0, -1, "", "");
+                QazTerDownloadService.preferences(MainActivity.this).edit()
+                        .putString("expected_package", expectedPackage == null ? "" : expectedPackage.trim())
+                        .putString("package_name", "")
+                        .apply();
+                pendingInstallPackage = null;
+                pendingInstallUri = null;
+
                 Intent service = new Intent(MainActivity.this, QazTerDownloadService.class);
                 service.setAction(QazTerDownloadService.ACTION_START);
                 service.putExtra(QazTerDownloadService.EXTRA_ID, id);
@@ -659,7 +679,16 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getAppDownloadState(long downloadId) {
+            return getDownloadState(downloadId);
+        }
+
+        @JavascriptInterface
         public String getOnayDownloadState(long downloadId) {
+            return getDownloadState(downloadId);
+        }
+
+        private String getDownloadState(long downloadId) {
             android.content.SharedPreferences prefs = QazTerDownloadService.preferences(MainActivity.this);
             long savedId = prefs.getLong("id", -1L);
             if (savedId != downloadId) return appDownloadStateJson("error", 0, 0, "Жүктеу идентификаторы табылмады.");
@@ -671,10 +700,15 @@ public final class MainActivity extends Activity {
             String path = prefs.getString("file_path", "");
 
             if ("downloaded".equals(status)) {
-                String result = inspectCompletedApk(path, "kz.onay");
+                pendingInstallPackage = null;
+                pendingInstallUri = null;
+                String expectedPackage = prefs.getString("expected_package", "");
+                String result = inspectCompletedApk(path, expectedPackage);
+                String packageName = pendingInstallPackage == null ? "" : pendingInstallPackage;
+                prefs.edit().putString("package_name", packageName).apply();
+
                 if ("installer_confirmation".equals(result)) {
                     nativeDownloadState = "installer_confirmation";
-                    pendingInstallPackage = "kz.onay";
                     pendingInstallUri = Uri.fromFile(new File(path));
                     runOnUiThread(() -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -683,7 +717,7 @@ public final class MainActivity extends Activity {
                                     Uri.parse("package:" + getPackageName()));
                             startActivityForResult(settings, REQUEST_UNKNOWN_SOURCES);
                         } else {
-                            createPackageInstallerSession(path, "kz.onay");
+                            createPackageInstallerSession(path, packageName);
                         }
                     });
                 } else if ("uninstall_confirmation".equals(result)) {
