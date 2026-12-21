@@ -76,7 +76,7 @@ public final class QazTerOnayWarningActivity extends Activity {
         content.addView(heading, matchWrap());
 
         TextView warning = new TextView(this);
-        warning.setText("Басқа қолтаңбалы APK анықталды.\nҚолданбаны өшіру ұсынылады.");
+        warning.setText("Жойыңыз, құрметті қолданушы");
         warning.setTextColor(Color.rgb(255, 65, 65));
         warning.setTextSize(22);
         warning.setTypeface(Typeface.DEFAULT_BOLD);
