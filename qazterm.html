@@ -527,6 +527,13 @@ async function installCatalogApp(query=''){
   const remoteETag=head.headers.get('ETag')||'';
   const cachedIsLatest=!!(localState.downloaded&&localState.sourceETag&&remoteETag
       &&localState.sourceETag===remoteETag);
+  const cachedVersion=Number(localState.versionCode)||0;
+  const installedVersion=Number(localState.installedVersionCode)||0;
+  if(cachedIsLatest&&localState.installed&&cachedVersion>0&&installedVersion>=cachedVersion){
+   finishOnayInstallUi(ui,'already_installed',
+    'Телефондағы нұсқа ('+installedVersion+') сервердегі APK нұсқасымен бірдей немесе жаңарақ. Орнатқыш ашылған жоқ.');
+   return;
+  }
   let started;
   if(cachedIsLatest){
    started=AndroidBridge.installSavedCatalogApk(app.slug);
