@@ -68,6 +68,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     // Re-check the selected touch window while Home is visible. Some OEM launchers
     // detach accessibility overlays without notifying the service.
     private static final long OVERLAY_HEALTH_CHECK_INTERVAL_MS = 500L;
+    private static final int MAX_CONSECUTIVE_HOME_FOREGROUND_MISSES = 2;
     private static final float REQUIRED_TURN_RADIANS = (float) Math.toRadians(300.0d);
     private static final long MIN_GESTURE_MS = 250L;
     private static final long MAX_GESTURE_MS = 9000L;
@@ -142,6 +143,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private String pickerPageSignature;
     private boolean overlayAttached;
     private boolean homeForeground;
+    private int consecutiveHomeForegroundMisses;
     private boolean pickerConfirmationVisible;
     private boolean terminalLaunchInProgress;
     private long lastLaunchTime;
@@ -164,27 +166,29 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         @Override public void run() {
             if (serviceDestroyed || !accessibilityServiceActive) return;
 
-            if (homeForeground) {
-                SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-                boolean hasSavedArea = prefs.contains(KEY_AREA_X)
-                        && prefs.contains(KEY_AREA_Y)
-                        && !prefs.getString(KEY_PAGE_SIGNATURE, "").isEmpty()
-                        && !prefs.getBoolean(KEY_PICK_REQUESTED, false);
-                boolean attached = overlayAttached
-                        && overlayView instanceof GestureOverlayView
-                        && overlayView.isAttachedToWindow();
+            // Always probe the foreground window, even after Home was once marked
+            // false. A transient missing root must not permanently stop recovery.
+            boolean deviceReady = isDeviceReadyForHome();
+            boolean homeNow = deviceReady && isDefaultHomeInForeground();
 
-                boolean homeNow = isDeviceReadyForHome() && isDefaultHomeInForeground();
-                if (homeNow != homeForeground) {
-                    setHomeForeground(homeNow);
+            if (homeNow) {
+                consecutiveHomeForegroundMisses = 0;
+                if (!homeForeground) setHomeForeground(true);
+                if (homeForeground) syncOverlay();
+            } else {
+                if (!deviceReady) {
+                    consecutiveHomeForegroundMisses =
+                            MAX_CONSECUTIVE_HOME_FOREGROUND_MISSES;
+                } else {
+                    consecutiveHomeForegroundMisses = Math.min(
+                            MAX_CONSECUTIVE_HOME_FOREGROUND_MISSES,
+                            consecutiveHomeForegroundMisses + 1);
                 }
-
-                if (homeNow && homeForeground) {
-                    // Check the selected page continuously while Home is awake.
-                    // The gesture layer is hidden on every other Home page.
-                    syncOverlay();
-                } else if (hasSavedArea && attached) {
-                    hideOverlay();
+                if (consecutiveHomeForegroundMisses
+                        >= MAX_CONSECUTIVE_HOME_FOREGROUND_MISSES) {
+                    if (homeForeground) setHomeForeground(false);
+                    if (overlayAttached || overlayView != null) hideOverlay();
+                    hideUpdateBanner();
                 }
             }
 
@@ -586,6 +590,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             return;
         }
         homeForeground = isHome;
+        if (isHome) consecutiveHomeForegroundMisses = 0;
         if (!isHome) {
             hideOverlay();
             hideUpdateBanner();
@@ -1755,7 +1760,18 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 int last = pointCount - 1;
                 if (Math.hypot(x - pointX[last], y - pointY[last]) < dp(1.0f)) return;
             }
-            if (pointCount >= MAX_GESTURE_POINTS) return;
+
+            // Down-sample the stored path when full instead of discarding all
+            // subsequent points. Slow circles must retain their final clockwise arc.
+            if (pointCount >= MAX_GESTURE_POINTS) {
+                int write = 0;
+                for (int read = 0; read < pointCount; read += 2) {
+                    pointX[write] = pointX[read];
+                    pointY[write] = pointY[read];
+                    write++;
+                }
+                pointCount = write;
+            }
 
             pointX[pointCount] = x;
             pointY[pointCount] = y;
