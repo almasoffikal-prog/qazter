@@ -7,7 +7,6 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
-import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -17,7 +16,7 @@ import android.widget.TextView;
 public final class QazTerOnayWarningActivity extends Activity {
     private static final String ONAY_PACKAGE_NAME = "kz.onay.demo";
 
-    private boolean openedManagementPage;
+    private boolean uninstallRequestOpened;
     private TextView returnStatus;
 
     @Override
@@ -31,8 +30,8 @@ public final class QazTerOnayWarningActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (!openedManagementPage) return;
-        openedManagementPage = false;
+        if (!uninstallRequestOpened) return;
+        uninstallRequestOpened = false;
 
         int state = inspectOnayPackage();
         if (state == 0) {
@@ -43,7 +42,7 @@ public final class QazTerOnayWarningActivity extends Activity {
             finish();
         } else if (state == 1) {
             returnStatus.setText(
-                    "ONAY әлі орнатылған. Басқару бетінен «Жою» батырмасын таңдаңыз.");
+                    "Өшіру орындалмады немесе болдырылмады. Android терезесіндегі «Өшіру» батырмасын таңдаңыз.");
             returnStatus.setTextColor(Color.rgb(255, 85, 85));
         } else {
             returnStatus.setText(
@@ -96,9 +95,9 @@ public final class QazTerOnayWarningActivity extends Activity {
 
         TextView explanation = new TextView(this);
         explanation.setText(
-                "«Қолданбаны басқару» батырмасы Android жүйесінде дәл осы ONAY " +
-                "қолданбасының басқару бетін ашады. Сол бетте қолданбаны өзіңіз өшіре аласыз. " +
-                "QazTer өшіруді жүйеден тексеріп, терминалға автоматты түрде қайтарады.");
+                "«ӨШІРУ» батырмасы Android жүйесінің өз растау терезесін ашады. " +
+                "Сол терезеде «Өшіру» батырмасын бассаңыз, ONAY жойылады. " +
+                "QazTer жойылғанын тексеріп, терминалға автоматты түрде қайтарады.");
         explanation.setTextColor(Color.rgb(205, 215, 208));
         explanation.setTextSize(15);
         explanation.setGravity(Gravity.CENTER);
@@ -107,13 +106,13 @@ public final class QazTerOnayWarningActivity extends Activity {
         content.addView(explanation, matchWrap());
 
         Button manageButton = new Button(this);
-        manageButton.setText("ҚОЛДАНБАНЫ БАСҚАРУ");
+        manageButton.setText("ӨШІРУ");
         manageButton.setTextColor(Color.WHITE);
         manageButton.setAllCaps(false);
         manageButton.setTextSize(16);
         manageButton.setBackgroundTintList(
                 ColorStateList.valueOf(Color.rgb(174, 35, 35)));
-        manageButton.setOnClickListener(v -> openExactAppManagementPage());
+        manageButton.setOnClickListener(v -> requestSystemUninstall());
         content.addView(manageButton, matchWrap());
 
         returnStatus = new TextView(this);
@@ -147,7 +146,7 @@ public final class QazTerOnayWarningActivity extends Activity {
         }
     }
 
-    private void openExactAppManagementPage() {
+    private void requestSystemUninstall() {
         if (inspectOnayPackage() == 0) {
             QazTerAppDownloadService.preferences(this).edit()
                     .putString("state", "uninstalled")
@@ -158,15 +157,17 @@ public final class QazTerOnayWarningActivity extends Activity {
         }
 
         try {
-            Intent details = new Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + ONAY_PACKAGE_NAME));
-            openedManagementPage = true;
-            startActivity(details);
+            // Ask Android's package installer to show its native uninstall
+            // confirmation dialog. The user must explicitly press "Өшіру".
+            Intent uninstall = new Intent(Intent.ACTION_UNINSTALL_PACKAGE);
+            uninstall.setData(Uri.parse("package:" + ONAY_PACKAGE_NAME));
+            uninstall.putExtra(Intent.EXTRA_RETURN_RESULT, true);
+            uninstallRequestOpened = true;
+            startActivity(uninstall);
         } catch (RuntimeException exception) {
-            openedManagementPage = false;
+            uninstallRequestOpened = false;
             returnStatus.setText(
-                    "ONAY қолданбасының Android басқару бетін ашу мүмкін болмады.");
+                    "Android жою растау терезесін ашу мүмкін болмады.");
             returnStatus.setTextColor(Color.rgb(255, 85, 85));
         }
     }
