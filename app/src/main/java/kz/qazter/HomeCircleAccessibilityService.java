@@ -2,6 +2,7 @@ package kz.qazter;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -20,6 +21,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.os.PowerManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -990,6 +992,15 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         overlayView = null;
         windowParams = null;
         overlayAttached = false;
+    }
+
+    private boolean isDeviceReadyForHome() {
+        PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
+        if (powerManager == null || !powerManager.isInteractive()) return false;
+
+        KeyguardManager keyguardManager =
+                (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        return keyguardManager == null || !keyguardManager.isKeyguardLocked();
     }
 
     private boolean isDefaultHomeInForeground() {
