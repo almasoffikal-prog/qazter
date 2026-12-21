@@ -1038,12 +1038,17 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
-        accessibilityServiceActive = false;
-        mainHandler.removeCallbacks(overlayHealthCheck);
+        // Accessibility may interrupt event delivery without unbinding the service.
+        // Keep the watchdog alive so the selected Home zone can recover.
         hideOverlay();
         hideUpdateBanner();
         syncLauncherIconVisibility();
         scheduleLauncherVisibilityRetries();
+        if (accessibilityServiceActive && !serviceDestroyed) {
+            mainHandler.removeCallbacks(overlayHealthCheck);
+            mainHandler.postDelayed(overlayHealthCheck,
+                    OVERLAY_HEALTH_CHECK_INTERVAL_MS);
+        }
     }
 
     @Override
