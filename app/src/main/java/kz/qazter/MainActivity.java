@@ -676,9 +676,14 @@ public final class MainActivity extends Activity {
         android.content.SharedPreferences prefs = QazTerAppDownloadService.preferences(this);
         prefs.edit().putString("state", state)
                 .putString("message", message == null ? "" : message).apply();
+        String slug = prefs.getString("app_slug", "onay");
+        QazTerAppDownloadService.saveAppState(this, slug, state,
+                prefs.getLong("downloaded", 0L), prefs.getLong("total", -1L),
+                prefs.getString("file_path", ""), message);
     }
 
     private boolean startInternalApkDownload(String url, String filename) {
+        QazTerAppDownloadService.preferences(this).edit().putString("app_slug", "onay").apply();
         if (!isTrustedApkUrl(url)) {
             setOnayDownloadState("error", "APK сілтемесі QazTer қоймасына сәйкес емес.");
             return false;
@@ -717,10 +722,10 @@ public final class MainActivity extends Activity {
             return false;
         }
         long id = System.currentTimeMillis();
-        QazTerAppDownloadService.saveState(this, id, "pending", 0L, -1L, "", "");
         QazTerAppDownloadService.preferences(this).edit()
                 .putString("app_slug", slug).putString("package_name", "")
                 .putBoolean("catalog_waiting_install_access", false).apply();
+        QazTerAppDownloadService.saveState(this, id, "pending", 0L, -1L, "", "");
         Intent service = new Intent(this, QazTerAppDownloadService.class);
         service.setAction(QazTerAppDownloadService.ACTION_START);
         service.putExtra(QazTerAppDownloadService.EXTRA_ID, id);
@@ -989,6 +994,10 @@ public final class MainActivity extends Activity {
             }
             String packageName = archive.packageName;
             prefs.edit().putString("package_name", packageName).apply();
+            QazTerAppDownloadService.saveAppMetadata(this, slug, packageName,
+                    archive.versionName, getPackageVersionCode(archive));
+            QazTerAppDownloadService.saveAppState(this, slug, "downloaded",
+                    apkFile.length(), apkFile.length(), apkFile.getAbsolutePath(), "");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     && !getPackageManager().canRequestPackageInstalls()) {
                 prefs.edit().putBoolean("catalog_waiting_install_access", true).apply();
@@ -1036,6 +1045,10 @@ public final class MainActivity extends Activity {
             int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) pendingFlags |= PendingIntent.FLAG_MUTABLE;
             PendingIntent pending = PendingIntent.getBroadcast(this, sessionId, callback, pendingFlags);
+            QazTerAppDownloadService.preferences(this).edit()
+                    .putString("install_slug_" + sessionId,
+                            QazTerAppDownloadService.preferences(this).getString("app_slug", ""))
+                    .apply();
             session.commit(pending.getIntentSender());
             committed = true;
             setOnayDownloadState("awaiting_user",
@@ -1084,6 +1097,8 @@ public final class MainActivity extends Activity {
             }
             PendingIntent pending = PendingIntent.getBroadcast(
                     this, sessionId, callback, pendingFlags);
+            QazTerAppDownloadService.preferences(this).edit()
+                    .putString("install_slug_" + sessionId, "onay").apply();
             session.commit(pending.getIntentSender());
             committed = true;
             setOnayDownloadState("awaiting_user",
@@ -1166,7 +1181,110 @@ public final class MainActivity extends Activity {
         return result.toString();
     }
 
-        private void openExternalLink(Uri uri) {
+        private String appStateKey(String slug, String field) {
+        return "app." + slug + "." + field;
+    }
+
+    private String getCatalogAppStateJson(String slug) {
+        JSONObject result = new JSONObject();
+        if (!isValidCatalogSlug(slug)) {
+            try {
+                result.put("status", "invalid_slug");
+                result.put("downloaded", false);
+                result.put("installed", false);
+            } catch (Exception ignored) { }
+            return result.toString();
+        }
+
+        android.content.SharedPreferences prefs = QazTerAppDownloadService.preferences(this);
+        String prefix = "app." + slug + ".";
+        String state = prefs.getString(prefix + "state", "not_downloaded");
+        String path = prefs.getString(prefix + "file_path", "");
+        java.io.File apkFile = path.isEmpty() ? null : new java.io.File(path);
+        boolean fileExists = apkFile != null && apkFile.isFile() && apkFile.length() > 0L;
+        String packageName = prefs.getString(prefix + "package_name", "");
+        String versionName = prefs.getString(prefix + "version_name", "");
+        long versionCode = prefs.getLong(prefix + "version_code", 0L);
+
+        if (fileExists && packageName.isEmpty()) {
+            try {
+                int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                        ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+                        : android.content.pm.PackageManager.GET_SIGNATURES;
+                android.content.pm.PackageInfo archive = getPackageManager()
+                        .getPackageArchiveInfo(apkFile.getAbsolutePath(), flags);
+                if (archive != null && archive.packageName != null
+                        && archive.packageName.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) {
+                    packageName = archive.packageName;
+                    versionName = archive.versionName == null ? "" : archive.versionName;
+                    versionCode = getPackageVersionCode(archive);
+                    QazTerAppDownloadService.saveAppMetadata(
+                            this, slug, packageName, versionName, versionCode);
+                }
+            } catch (RuntimeException ignored) { }
+        }
+
+        boolean installed = false;
+        boolean installedCheckAvailable = true;
+        String installedVersion = "";
+        if (!packageName.isEmpty()) {
+            try {
+                android.content.pm.PackageInfo installedInfo =
+                        getPackageManager().getPackageInfo(packageName, 0);
+                installed = installedInfo != null;
+                installedVersion = installedInfo == null || installedInfo.versionName == null
+                        ? "" : installedInfo.versionName;
+            } catch (android.content.pm.PackageManager.NameNotFoundException notInstalled) {
+                installed = false;
+            } catch (RuntimeException exception) {
+                installedCheckAvailable = false;
+            }
+        }
+
+        String visibleState = installed ? "installed"
+                : (fileExists ? "downloaded"
+                : (state.equals("running") || state.equals("pending") ? state : "not_downloaded"));
+        try {
+            result.put("slug", slug);
+            result.put("status", visibleState);
+            result.put("lastState", state);
+            result.put("downloaded", fileExists);
+            result.put("installed", installed);
+            result.put("installedCheckAvailable", installedCheckAvailable);
+            result.put("fileExists", fileExists);
+            result.put("packageName", packageName);
+            result.put("versionName", versionName);
+            result.put("versionCode", versionCode);
+            result.put("installedVersion", installedVersion);
+            result.put("bytes", prefs.getLong(prefix + "downloaded", 0L));
+            result.put("total", prefs.getLong(prefix + "total", -1L));
+            result.put("message", prefs.getString(prefix + "message", ""));
+        } catch (Exception ignored) { }
+        return result.toString();
+    }
+
+    private String installSavedCatalogApk(String slug) {
+        if (!isValidCatalogSlug(slug) || "onay".equals(slug)) return "invalid_slug";
+        android.content.SharedPreferences prefs = QazTerAppDownloadService.preferences(this);
+        String path = prefs.getString(appStateKey(slug, "file_path"), "");
+        java.io.File apk = path.isEmpty() ? null : new java.io.File(path);
+        if (apk == null || !apk.isFile() || apk.length() <= 0L) return "file_missing";
+
+        android.content.SharedPreferences.Editor editor = prefs.edit()
+                .putString("app_slug", slug)
+                .putString("file_path", path)
+                .putString("package_name", prefs.getString(appStateKey(slug, "package_name"), ""))
+                .putString("message", "")
+                .putString("state", "downloaded")
+                .putLong("downloaded", apk.length())
+                .putLong("total", apk.length())
+                .putBoolean("catalog_waiting_install_access", false);
+        editor.apply();
+        runOnUiThread(() -> processDownloadedCatalogApk(apk));
+        return "started";
+    }
+
+    private void openExternalLink(Uri uri) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, uri));
         } catch (Exception ignored) {
@@ -1317,6 +1435,16 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public String getCatalogDownloadState() {
             return getCatalogDownloadStateJson();
+        }
+
+        @JavascriptInterface
+        public String getCatalogAppState(String slug) {
+            return getCatalogAppStateJson(slug);
+        }
+
+        @JavascriptInterface
+        public String installSavedCatalogApk(String slug) {
+            return installSavedCatalogApk(slug);
         }
 
         @JavascriptInterface
