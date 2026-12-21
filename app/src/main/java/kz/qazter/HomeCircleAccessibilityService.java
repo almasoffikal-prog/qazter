@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.app.KeyguardManager;
+import android.os.PowerManager;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -90,7 +92,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             String resolved = resolveDefaultHomePackage();
             if (resolved != null) homePackageName = resolved;
 
-            if (isDefaultHomeInForeground()) {
+            if (isDeviceReadyForHome() && isDefaultHomeInForeground()) {
                 homeRecoveryAttempt = 0;
                 setHomeForeground(true);
                 scheduleOverlaySync();
@@ -154,6 +156,14 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private final Runnable overlayHealthCheck = new Runnable() {
         @Override public void run() {
             if (serviceDestroyed || !accessibilityServiceActive) return;
+
+            // Also recover if the Home Screen appears later than the first startup
+            // or unlock retries. This watchdog runs while the service is connected.
+            if (!homeForeground && isDeviceReadyForHome()
+                    && isDefaultHomeInForeground()) {
+                setHomeForeground(true);
+                scheduleOverlaySync();
+            }
 
             if (homeForeground) {
                 SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -940,6 +950,15 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         overlayView = null;
         windowParams = null;
         overlayAttached = false;
+    }
+
+    private boolean isDeviceReadyForHome() {
+        PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
+        if (powerManager == null || !powerManager.isInteractive()) return false;
+
+        KeyguardManager keyguardManager =
+                (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        return keyguardManager == null || !keyguardManager.isKeyguardLocked();
     }
 
     private boolean isDefaultHomeInForeground() {
