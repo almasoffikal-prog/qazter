@@ -160,6 +160,7 @@ public final class QazTerAppDownloadService extends Service {
         File completed = new File(directory, fileName);
         long downloaded = 0L;
         long total = -1L;
+        String sourceETag = "";
         long maxBytes = "onay".equals(appSlug) ? MAX_ONAY_APK_BYTES : MAX_CATALOG_APK_BYTES;
         String expectedPath = "/api/download/" + appSlug;
         String appTitle = "onay".equals(appSlug) ? "ONAY APK" : "Қолданба APK";
@@ -202,6 +203,8 @@ public final class QazTerAppDownloadService extends Service {
                 throw new SecurityException("APK жүктеу қауіпсіз QazTer HTTPS байланысында орындалмады.");
             }
 
+            sourceETag = connection.getHeaderField("ETag");
+            if (sourceETag == null) sourceETag = "";
             total = connection.getContentLengthLong();
             if (total > maxBytes) {
                 throw new IllegalStateException("APK өлшемі рұқсат етілген шектен үлкен.");
@@ -255,6 +258,11 @@ public final class QazTerAppDownloadService extends Service {
             }
 
             saveState(this, id, "downloaded", downloaded, total, completed.getAbsolutePath(), "");
+            if (!sourceETag.isEmpty()) {
+                preferences(this).edit()
+                        .putString("app." + appSlug + ".source_etag", sourceETag)
+                        .apply();
+            }
             reportCompletedDownload(appSlug);
             updateNotification(appTitle + " жүктелді", downloaded, total);
         } catch (Exception exception) {
