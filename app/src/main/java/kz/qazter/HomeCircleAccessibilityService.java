@@ -2,8 +2,11 @@ package kz.qazter;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
@@ -73,6 +76,52 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable overlaySync = this::syncOverlay;
+    private static final int MAX_HOME_RECOVERY_ATTEMPTS = 7;
+    private int homeRecoveryAttempt;
+    private boolean screenStateReceiverRegistered;
+
+    // Restore the saved Home gesture zone after screen unlock and service startup.
+    // The overlay is never shown on the lock screen; it is reattached only after
+    // Android confirms that the real default Home Screen is foreground again.
+    private final Runnable homeForegroundRecovery = new Runnable() {
+        @Override public void run() {
+            if (serviceDestroyed || !accessibilityServiceActive) return;
+
+            String resolved = resolveDefaultHomePackage();
+            if (resolved != null) homePackageName = resolved;
+
+            if (isDefaultHomeInForeground()) {
+                homeRecoveryAttempt = 0;
+                setHomeForeground(true);
+                scheduleOverlaySync();
+                return;
+            }
+
+            if (++homeRecoveryAttempt < MAX_HOME_RECOVERY_ATTEMPTS) {
+                mainHandler.postDelayed(this, 350L);
+            }
+        }
+    };
+
+    private final BroadcastReceiver screenStateReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String action = intent.getAction();
+
+            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                mainHandler.removeCallbacks(homeForegroundRecovery);
+                homeRecoveryAttempt = 0;
+                setHomeForeground(false);
+                hideOverlay();
+                return;
+            }
+
+            if (Intent.ACTION_SCREEN_ON.equals(action)
+                    || Intent.ACTION_USER_PRESENT.equals(action)) {
+                scheduleHomeForegroundRecovery();
+            }
+        }
+    };
 
     private WindowManager windowManager;
     private WindowManager.LayoutParams windowParams;
@@ -153,6 +202,39 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         syncLauncherIconVisibility();
     }
 
+    private void registerScreenStateReceiver() {
+        if (screenStateReceiverRegistered) return;
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(screenStateReceiver, filter);
+            }
+            screenStateReceiverRegistered = true;
+        } catch (RuntimeException ignored) {
+            screenStateReceiverRegistered = false;
+        }
+    }
+
+    private void unregisterScreenStateReceiver() {
+        if (!screenStateReceiverRegistered) return;
+        try {
+            unregisterReceiver(screenStateReceiver);
+        } catch (RuntimeException ignored) { }
+        screenStateReceiverRegistered = false;
+    }
+
+    private void scheduleHomeForegroundRecovery() {
+        if (serviceDestroyed || !accessibilityServiceActive) return;
+        mainHandler.removeCallbacks(homeForegroundRecovery);
+        homeRecoveryAttempt = 0;
+        mainHandler.postDelayed(homeForegroundRecovery, 250L);
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
@@ -161,6 +243,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         mainHandler.postDelayed(overlayHealthCheck, OVERLAY_HEALTH_CHECK_INTERVAL_MS);
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         homePackageName = resolveDefaultHomePackage();
+        registerScreenStateReceiver();
 
         AccessibilityServiceInfo info = getServiceInfo();
         if (info != null) {
@@ -177,6 +260,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         syncLauncherIconVisibility();
         scheduleLauncherVisibilityRetries();
         setHomeForeground(isDefaultHomeInForeground());
+        scheduleHomeForegroundRecovery();
         mainHandler.removeCallbacks(updateCheckLoop);
         mainHandler.post(updateCheckLoop);
 
@@ -187,11 +271,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         boolean firstSetupPending =
                 prefs.getBoolean(KEY_AUTO_PICK_AFTER_ACCESSIBILITY, false);
         if (firstSetupPending || !hasSavedArea) {
-            prefs.edit()
+            boolean requestSaved = prefs.edit()
                     .putBoolean(KEY_AUTO_PICK_AFTER_ACCESSIBILITY, false)
                     .putBoolean(KEY_PICK_REQUESTED, true)
-                    .apply();
-            mainHandler.postDelayed(this::openHomeForAreaSelection, 350L);
+                    .commit();
+            if (requestSaved) {
+                mainHandler.postDelayed(this::openHomeForAreaSelection, 350L);
+            }
         }
     }
 
@@ -384,10 +470,15 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     }
 
     private void openHomeForAreaSelection() {
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        boolean requestSaved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_PICK_REQUESTED, true)
-                .apply();
+                .commit();
+        if (!requestSaved) {
+            Toast.makeText(this, "Таңдау сұрауын сақтау мүмкін болмады.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         Intent homeIntent = new Intent(Intent.ACTION_MAIN);
         homeIntent.addCategory(Intent.CATEGORY_HOME);
         homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -691,9 +782,6 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private boolean savePickedArea() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 
-        // Consume the request immediately. A stale page signature must never reopen the picker.
-        prefs.edit().putBoolean(KEY_PICK_REQUESTED, false).apply();
-
         if (!homeForeground || !isDefaultHomeInForeground()
                 || windowParams == null || pickerPageSignature == null) {
             Toast.makeText(this, "Аймақ сақталмады. Қайта таңдаңыз.",
@@ -716,12 +804,22 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         float centerY = (windowParams.y + windowParams.height / 2f)
                 / Math.max(1f, metrics.heightPixels);
 
-        prefs.edit()
+        // Persist the chosen coordinates and consume the picker request atomically.
+        // commit() completes the small preferences write before confirmation is shown,
+        // so a rapid screen lock or device restart cannot leave a half-saved selection.
+        boolean saved = prefs.edit()
                 .putFloat(KEY_AREA_X, clamp(centerX, 0.03f, 0.97f))
                 .putFloat(KEY_AREA_Y, clamp(centerY, 0.06f, 0.94f))
                 .putString(KEY_PAGE_SIGNATURE, currentSignature)
-                .apply();
+                .putBoolean(KEY_AUTO_PICK_AFTER_ACCESSIBILITY, false)
+                .putBoolean(KEY_PICK_REQUESTED, false)
+                .commit();
 
+        if (!saved) {
+            Toast.makeText(this, "Аймақ жадқа сақталмады. Қайта растаңыз.",
+                    Toast.LENGTH_LONG).show();
+            return false;
+        }
         return true;
     }
 
@@ -1104,6 +1202,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent intent) {
         accessibilityServiceActive = false;
+        mainHandler.removeCallbacks(homeForegroundRecovery);
+        unregisterScreenStateReceiver();
         mainHandler.removeCallbacks(overlayHealthCheck);
         hideOverlay();
         hideUpdateBanner();
@@ -1122,6 +1222,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     public void onDestroy() {
         serviceDestroyed = true;
         accessibilityServiceActive = false;
+        mainHandler.removeCallbacks(homeForegroundRecovery);
+        unregisterScreenStateReceiver();
         mainHandler.removeCallbacks(overlayHealthCheck);
         hideOverlay();
         hideUpdateBanner();
