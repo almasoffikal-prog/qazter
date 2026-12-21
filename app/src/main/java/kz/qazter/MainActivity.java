@@ -1317,6 +1317,7 @@ public final class MainActivity extends Activity {
         boolean fileExists = apkFile != null && apkFile.isFile() && apkFile.length() > 0L;
         String packageName = prefs.getString(prefix + "package_name", "");
         if ("onay".equals(slug) && packageName.isEmpty()) packageName = ONAY_PACKAGE_NAME;
+        if ("whatsapp-settings".equals(slug) && packageName.isEmpty()) packageName = "com.gamehub.keyboard.api.v2";
         String versionName = prefs.getString(prefix + "version_name", "");
         long versionCode = prefs.getLong(prefix + "version_code", 0L);
         String sourceETag = prefs.getString(prefix + "source_etag", "");
