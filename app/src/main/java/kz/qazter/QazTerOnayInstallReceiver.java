@@ -51,6 +51,7 @@ public final class QazTerOnayInstallReceiver extends BroadcastReceiver {
                             prefs.getLong(prefix + "total", prefs.getLong("total", -1L)),
                             prefs.getString(prefix + "file_path", prefs.getString("file_path", "")),
                             error);
+                    MainActivity.releaseCatalogInstall(context, slug);
                     launchTerminal(context);
                 }
             }
@@ -77,6 +78,7 @@ public final class QazTerOnayInstallReceiver extends BroadcastReceiver {
                 prefs.getLong(appPrefix + "total", prefs.getLong("total", -1L)),
                 prefs.getString(appPrefix + "file_path", prefs.getString("file_path", "")),
                 finalMessage);
+        MainActivity.releaseCatalogInstall(context, slug);
         launchTerminal(context);
     }
 
