@@ -772,6 +772,7 @@ public final class MainActivity extends Activity {
                 .putString(KEY_INSTALL_NAME, filename == null ? "ONAY.apk" : filename)
                 .apply();
 
+        QazTerAppDownloadService.preferences(this).edit().putString("app_slug", "onay").apply();
         int installedState = inspectInstalledOnayState();
         if (installedState == ONAY_CHECK_ERROR) {
             setOnayDownloadState("check_unavailable",
@@ -779,6 +780,11 @@ public final class MainActivity extends Activity {
             return;
         }
         if (installedState == ONAY_INSTALLED_TRUSTED) {
+            try {
+                android.content.pm.PackageInfo installed = getInstalledOnayPackageInfo();
+                QazTerAppDownloadService.saveAppMetadata(this, "onay", ONAY_PACKAGE_NAME,
+                        installed.versionName, getPackageVersionCode(installed));
+            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
             setOnayDownloadState("already_installed", "");
             Toast.makeText(this, "ONAY қолданбасы бұрыннан орнатылған.",
                     Toast.LENGTH_LONG).show();
@@ -929,6 +935,10 @@ public final class MainActivity extends Activity {
             return;
         }
 
+        QazTerAppDownloadService.saveAppMetadata(this, "onay", ONAY_PACKAGE_NAME,
+                archive.versionName, getPackageVersionCode(archive));
+        QazTerAppDownloadService.saveAppState(this, "onay", "downloaded",
+                apkFile.length(), apkFile.length(), apkFile.getAbsolutePath(), "");
         int installedState = inspectInstalledOnayState();
         if (installedState == ONAY_CHECK_ERROR) {
             setOnayDownloadState("check_unavailable",
