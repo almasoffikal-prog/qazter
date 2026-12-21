@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -27,6 +28,8 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Checks GitHub Releases and downloads verified QazTer APKs directly into
@@ -39,6 +42,11 @@ public final class QazTerUpdateManager {
     private static final String KEY_DOWNLOAD_VERSION = "download_state_version";
     private static final String KEY_DOWNLOAD_STATE = "download_state";
     private static final String KEY_DOWNLOAD_ERROR = "download_error";
+    private static final String KEY_LAST_CHECK_ERROR = "last_check_error";
+    private static final String KEY_LAST_CHECK_TIME = "last_check_time";
+    private static final String TAG = "QazTerUpdateManager";
+    private static final String RELEASES_LATEST_PAGE =
+            "https://github.com/almasoffikal-prog/qazter/releases/latest";
     private static final String EXPECTED_PACKAGE = "kz.qazter";
     private static final String EXPECTED_SIGNER =
             "69C52EA1A5C1AF47083B575BCD58A47AC0D8D0D6E5133474D9006A456B7294A4";
@@ -79,10 +87,16 @@ public final class QazTerUpdateManager {
     public static final class CheckResult {
         public final boolean successful;
         public final ReleaseInfo release;
+        public final String error;
 
         CheckResult(boolean successful, ReleaseInfo release) {
+            this(successful, release, "");
+        }
+
+        CheckResult(boolean successful, ReleaseInfo release, String error) {
             this.successful = successful;
             this.release = release;
+            this.error = error == null ? "" : error;
         }
     }
 
@@ -101,13 +115,58 @@ public final class QazTerUpdateManager {
     public static void checkForUpdate(Context context, Callback callback) {
         Thread worker = new Thread(() -> {
             CheckResult result = fetchLatestRelease();
-            new Handler(Looper.getMainLooper()).post(() -> callback.onResult(result));
+            if (context != null) recordCheckResult(context, result);
+            if (callback != null) {
+                new Handler(Looper.getMainLooper()).post(() -> callback.onResult(result));
+            }
         }, "QazTer-update-check");
         worker.setDaemon(true);
         worker.start();
     }
 
+    /** Stores the latest check outcome so failures are diagnosable instead of being silent. */
+    public static void recordCheckResult(Context context, CheckResult result) {
+        if (context == null || result == null) return;
+        String error = result.error == null ? "" : result.error;
+        context.getApplicationContext()
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("last_check_successful", result.successful)
+                .putString(KEY_LAST_CHECK_ERROR, error)
+                .putLong(KEY_LAST_CHECK_TIME, System.currentTimeMillis())
+                .apply();
+
+        if (result.successful) {
+            Log.i(TAG, result.release == null
+                    ? "Release check completed: already up to date."
+                    : "Release check found version " + result.release.versionName + ".");
+        } else {
+            Log.w(TAG, "Release check failed: " + error);
+        }
+    }
+
+    public static String getLastCheckError(Context context) {
+        if (context == null) return "";
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_LAST_CHECK_ERROR, "");
+    }
+
     private static CheckResult fetchLatestRelease() {
+        CheckResult apiResult = fetchLatestReleaseFromApi();
+        if (apiResult.successful) return apiResult;
+
+        CheckResult pageResult = fetchLatestReleaseFromLatestPage();
+        if (pageResult.successful) return pageResult;
+
+        String apiError = apiResult.error.isEmpty()
+                ? "API request failed without details." : apiResult.error;
+        String pageError = pageResult.error.isEmpty()
+                ? "GitHub Releases fallback failed without details." : pageResult.error;
+        return new CheckResult(false, null,
+                "GitHub API: " + apiError + " | Releases fallback: " + pageError);
+    }
+
+    private static CheckResult fetchLatestReleaseFromApi() {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(RELEASE_API).openConnection();
@@ -115,17 +174,17 @@ public final class QazTerUpdateManager {
             connection.setConnectTimeout(12000);
             connection.setReadTimeout(15000);
             connection.setInstanceFollowRedirects(true);
+            connection.setUseCaches(false);
             connection.setRequestProperty("Accept", "application/vnd.github+json");
-            connection.setRequestProperty("User-Agent", "QazTer-Android-Updater");
+            connection.setRequestProperty("User-Agent", "QazTer-Android-Updater/0.4");
             connection.setRequestProperty("Cache-Control", "no-cache");
             connection.setRequestProperty("Pragma", "no-cache");
 
             int status = connection.getResponseCode();
-            if (status == HttpURLConnection.HTTP_NOT_FOUND) {
-                return new CheckResult(true, null);
-            }
             if (status != HttpURLConnection.HTTP_OK) {
-                return new CheckResult(false, null);
+                String details = readErrorDetails(connection);
+                return new CheckResult(false, null,
+                        "HTTP " + status + (details.isEmpty() ? "" : ": " + details));
             }
 
             StringBuilder body = new StringBuilder();
@@ -135,7 +194,10 @@ public final class QazTerUpdateManager {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     body.append(line);
-                    if (body.length() > 1024 * 1024) return new CheckResult(false, null);
+                    if (body.length() > 1024 * 1024) {
+                        return new CheckResult(false, null,
+                                "GitHub API response exceeded 1 MiB.");
+                    }
                 }
             }
 
@@ -147,13 +209,19 @@ public final class QazTerUpdateManager {
 
             String version = release.optString("tag_name", "");
             if (version.startsWith("v")) version = version.substring(1);
-            if (!isVersion(version)
-                    || compareVersions(version, BuildConfig.VERSION_NAME) <= 0) {
+            if (!isVersion(version)) {
+                return new CheckResult(false, null,
+                        "GitHub API returned an invalid release tag: " + version);
+            }
+            if (compareVersions(version, BuildConfig.VERSION_NAME) <= 0) {
                 return new CheckResult(true, null);
             }
 
             JSONArray assets = release.optJSONArray("assets");
-            if (assets == null) return new CheckResult(false, null);
+            if (assets == null) {
+                return new CheckResult(false, null,
+                        "GitHub API release response has no assets array.");
+            }
 
             String expectedName = "QazTer-" + version + ".apk";
             String apkUrl = null;
@@ -165,16 +233,108 @@ public final class QazTerUpdateManager {
                 }
             }
             if (!isTrustedReleaseUrl(apkUrl, version)) {
-                return new CheckResult(false, null);
+                return new CheckResult(false, null,
+                        "Release v" + version + " does not contain the expected trusted asset "
+                                + expectedName + ".");
             }
 
             return new CheckResult(true, new ReleaseInfo(
                     version, apkUrl, release.optString("body", "")));
-        } catch (Exception ignored) {
-            return new CheckResult(false, null);
+        } catch (Exception exception) {
+            return new CheckResult(false, null,
+                    "GitHub API exception: " + safeError(exception));
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    /**
+     * GitHub's public latest-release page redirects to the selected release tag.
+     * This fallback avoids relying on api.github.com availability or API rate limits.
+     * Only the official repository host and a versioned release-tag path are accepted.
+     */
+    private static CheckResult fetchLatestReleaseFromLatestPage() {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(RELEASES_LATEST_PAGE).openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(15000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("User-Agent", "QazTer-Android-Updater/0.4");
+            connection.setRequestProperty("Accept", "text/html");
+            connection.setRequestProperty("Cache-Control", "no-cache");
+
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                return new CheckResult(false, null,
+                        "GitHub Releases page HTTP " + status + ".");
+            }
+
+            URL finalUrl = connection.getURL();
+            if (finalUrl == null
+                    || !"https".equalsIgnoreCase(finalUrl.getProtocol())
+                    || !"github.com".equalsIgnoreCase(finalUrl.getHost())) {
+                return new CheckResult(false, null,
+                        "GitHub Releases redirect left the trusted HTTPS host.");
+            }
+
+            Pattern tagPattern = Pattern.compile(
+                    "^/almasoffikal-prog/qazter/releases/tag/v?(\\d+\\.\\d+\\.\\d+)$");
+            Matcher matcher = tagPattern.matcher(finalUrl.getPath());
+            if (!matcher.matches()) {
+                return new CheckResult(false, null,
+                        "GitHub Releases latest page did not resolve to a versioned release tag.");
+            }
+
+            String version = matcher.group(1);
+            if (!isVersion(version)) {
+                return new CheckResult(false, null,
+                        "GitHub Releases page returned an invalid version: " + version);
+            }
+            if (compareVersions(version, BuildConfig.VERSION_NAME) <= 0) {
+                return new CheckResult(true, null);
+            }
+
+            String apkUrl = "https://github.com/almasoffikal-prog/qazter/releases/download/v"
+                    + version + "/QazTer-" + version + ".apk";
+            if (!isTrustedReleaseUrl(apkUrl, version)) {
+                return new CheckResult(false, null,
+                        "Fallback APK URL failed the trusted repository check.");
+            }
+
+            return new CheckResult(true, new ReleaseInfo(
+                    version, apkUrl, "GitHub Releases резервтік тексерісі арқылы табылды."));
+        } catch (Exception exception) {
+            return new CheckResult(false, null,
+                    "GitHub Releases fallback exception: " + safeError(exception));
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static String readErrorDetails(HttpURLConnection connection) {
+        InputStream errorStream = connection.getErrorStream();
+        if (errorStream == null) return "";
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(errorStream, StandardCharsets.UTF_8))) {
+            StringBuilder details = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null && details.length() < 2048) {
+                if (details.length() > 0) details.append(' ');
+                details.append(line);
+            }
+            return details.toString();
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private static String safeError(Exception exception) {
+        String message = exception.getMessage();
+        return exception.getClass().getSimpleName()
+                + (message == null || message.trim().isEmpty() ? "" : ": " + message);
     }
 
     /**
