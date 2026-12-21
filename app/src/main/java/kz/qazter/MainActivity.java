@@ -83,6 +83,21 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Independent update check: do not rely exclusively on Accessibility binding.
+        QazTerUpdateManager.checkForUpdate(getApplicationContext(), result -> {
+            if (result.successful && result.release != null) {
+                QazTerUpdateManager.downloadRelease(
+                        getApplicationContext(), result.release, downloadResult -> {
+                            if (!downloadResult.ready) {
+                                android.util.Log.w("QazTerUpdateManager",
+                                        "Startup update download failed: " + downloadResult.message);
+                            }
+                        });
+            } else if (!result.successful) {
+                android.util.Log.w("QazTerUpdateManager",
+                        "Startup update check failed: " + result.error);
+            }
+        });
         getWindow().setBackgroundDrawableResource(android.R.color.black);
         getWindow().setWindowAnimations(0);
         overridePendingTransition(0, 0);
