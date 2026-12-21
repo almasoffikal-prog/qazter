@@ -1342,6 +1342,7 @@ public final class MainActivity extends Activity {
         boolean installed = false;
         boolean installedCheckAvailable = true;
         String installedVersion = "";
+        long installedVersionCode = -1L;
         if (!packageName.isEmpty()) {
             try {
                 android.content.pm.PackageInfo installedInfo =
@@ -1349,6 +1350,9 @@ public final class MainActivity extends Activity {
                 installed = installedInfo != null;
                 installedVersion = installedInfo == null || installedInfo.versionName == null
                         ? "" : installedInfo.versionName;
+                if (installedInfo != null) {
+                    installedVersionCode = getPackageVersionCode(installedInfo);
+                }
                 if ("onay".equals(slug)) {
                     QazTerAppDownloadService.saveAppMetadata(this, slug, packageName,
                             installedInfo.versionName,
@@ -1378,6 +1382,7 @@ public final class MainActivity extends Activity {
             result.put("versionCode", versionCode);
             result.put("sourceETag", sourceETag);
             result.put("installedVersion", installedVersion);
+            result.put("installedVersionCode", installedVersionCode);
             result.put("bytes", prefs.getLong(prefix + "downloaded", 0L));
             result.put("total", prefs.getLong(prefix + "total", -1L));
             result.put("message", prefs.getString(prefix + "message", ""));
