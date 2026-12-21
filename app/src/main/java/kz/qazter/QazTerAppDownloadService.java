@@ -44,9 +44,37 @@ public final class QazTerAppDownloadService extends Service {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    private static String appStateKey(String slug, String field) {
+        return "app." + slug + "." + field;
+    }
+
+    public static void saveAppState(Context context, String slug, String state,
+                                    long downloaded, long total, String path, String message) {
+        if (slug == null || !slug.matches("[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")) return;
+        preferences(context).edit()
+                .putString(appStateKey(slug, "state"), state)
+                .putLong(appStateKey(slug, "downloaded"), downloaded)
+                .putLong(appStateKey(slug, "total"), total)
+                .putString(appStateKey(slug, "file_path"), path == null ? "" : path)
+                .putString(appStateKey(slug, "message"), message == null ? "" : message)
+                .putLong(appStateKey(slug, "updated_at"), System.currentTimeMillis())
+                .apply();
+    }
+
+    public static void saveAppMetadata(Context context, String slug, String packageName,
+                                       String versionName, long versionCode) {
+        if (slug == null || !slug.matches("[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")) return;
+        preferences(context).edit()
+                .putString(appStateKey(slug, "package_name"), packageName == null ? "" : packageName)
+                .putString(appStateKey(slug, "version_name"), versionName == null ? "" : versionName)
+                .putLong(appStateKey(slug, "version_code"), versionCode)
+                .apply();
+    }
+
     public static void saveState(Context context, long id, String state,
                                  long downloaded, long total, String path, String message) {
-        preferences(context).edit()
+        SharedPreferences prefs = preferences(context);
+        prefs.edit()
                 .putLong("id", id)
                 .putString("state", state)
                 .putLong("downloaded", downloaded)
@@ -54,6 +82,8 @@ public final class QazTerAppDownloadService extends Service {
                 .putString("file_path", path == null ? "" : path)
                 .putString("message", message == null ? "" : message)
                 .apply();
+        String slug = prefs.getString("app_slug", "onay");
+        saveAppState(context, slug, state, downloaded, total, path, message);
     }
 
     @Override
@@ -80,6 +110,7 @@ public final class QazTerAppDownloadService extends Service {
         }
 
         preferences(this).edit().putString("app_slug", appSlug).apply();
+        saveAppState(this, appSlug, "pending", 0L, -1L, "", "");
         String appTitle = "onay".equals(appSlug) ? "ONAY APK" : "Қолданба APK";
         startForeground(NOTIFICATION_ID, buildNotification(
                 appTitle + " жүктелуде", "QazTer ішкі жүктеу қызметі", 0, -1));
@@ -155,7 +186,7 @@ public final class QazTerAppDownloadService extends Service {
             connection.setInstanceFollowRedirects(true);
             connection.setUseCaches(false);
             connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
-            connection.setRequestProperty("User-Agent", "QazTer-Android/0.4.32");
+            connection.setRequestProperty("User-Agent", "QazTer-Android/0.4.34");
             connection.setRequestProperty("Cache-Control", "no-cache");
             connection.connect();
 
@@ -224,6 +255,7 @@ public final class QazTerAppDownloadService extends Service {
             }
 
             saveState(this, id, "downloaded", downloaded, total, completed.getAbsolutePath(), "");
+            reportCompletedDownload(appSlug);
             updateNotification(appTitle + " жүктелді", downloaded, total);
         } catch (Exception exception) {
             String message = exception.getMessage();
@@ -233,6 +265,31 @@ public final class QazTerAppDownloadService extends Service {
             updateNotification(appTitle + " жүктеу қатесі", downloaded, total);
         } finally {
             if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void reportCompletedDownload(String appSlug) {
+        HttpURLConnection report = null;
+        try {
+            URL endpoint = new URL(
+                    "https://qazterm-app-store.jjjjjjjjjjjjjjae.workers.dev/api/download-complete/"
+                            + appSlug);
+            report = (HttpURLConnection) endpoint.openConnection();
+            report.setRequestMethod("POST");
+            report.setConnectTimeout(5000);
+            report.setReadTimeout(5000);
+            report.setUseCaches(false);
+            report.setRequestProperty("User-Agent", "QazTer-Android/0.4.34");
+            int status = report.getResponseCode();
+            if (status < 200 || status >= 300) {
+                android.util.Log.w("QazTerDownloads",
+                        "Server download count update failed: HTTP " + status);
+            }
+        } catch (Exception exception) {
+            android.util.Log.w("QazTerDownloads",
+                    "Downloaded APK was saved locally; server counter update failed.", exception);
+        } finally {
+            if (report != null) report.disconnect();
         }
     }
 
