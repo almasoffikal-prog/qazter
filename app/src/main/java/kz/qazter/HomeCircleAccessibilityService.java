@@ -58,6 +58,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private static final String KEY_PAGE_SIGNATURE = "home_page_signature";
     private static final long LAUNCH_COOLDOWN_MS = 1400L;
     private static final long SYNC_DELAY_MS = 220L;
+    private static final long SAVED_AREA_ACTIVATION_RETRY_MS = 300L;
+    private static final int MAX_SAVED_AREA_ACTIVATION_ATTEMPTS = 20;
     // Re-check the selected touch window while Home is visible. Some OEM launchers
     // detach accessibility overlays without notifying the service.
     private static final long OVERLAY_HEALTH_CHECK_INTERVAL_MS = 500L;
@@ -76,6 +78,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable overlaySync = this::syncOverlay;
+    private int savedAreaActivationAttempts;
+    private final Runnable savedAreaActivation = this::activateSavedAreaOverlay;
     private static final int MAX_HOME_RECOVERY_ATTEMPTS = 7;
     private int homeRecoveryAttempt;
     private boolean screenStateReceiverRegistered;
@@ -233,6 +237,52 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         mainHandler.removeCallbacks(homeForegroundRecovery);
         homeRecoveryAttempt = 0;
         mainHandler.postDelayed(homeForegroundRecovery, 250L);
+    }
+
+    // A confirmed selection should become active immediately, without waiting
+    // for a screen-off/on cycle or a later Launcher accessibility event.
+    // Retry briefly because some Launchers report their Home window late after
+    // the picker overlay is removed.
+    private void scheduleSavedAreaActivation() {
+        mainHandler.removeCallbacks(savedAreaActivation);
+        savedAreaActivationAttempts = 0;
+        mainHandler.post(savedAreaActivation);
+    }
+
+    private void activateSavedAreaOverlay() {
+        if (serviceDestroyed || !accessibilityServiceActive) return;
+
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        boolean hasSavedArea = prefs.contains(KEY_AREA_X)
+                && prefs.contains(KEY_AREA_Y)
+                && !prefs.getString(KEY_PAGE_SIGNATURE, "").isEmpty()
+                && !prefs.getBoolean(KEY_PICK_REQUESTED, false);
+        if (!hasSavedArea) return;
+
+        if (isDeviceReadyForHome()) {
+            String resolved = resolveDefaultHomePackage();
+            if (resolved != null) homePackageName = resolved;
+
+            if (isDefaultHomeInForeground()) {
+                homeForeground = true;
+                showGestureOverlay(
+                        prefs.getFloat(KEY_AREA_X, 0.5f),
+                        prefs.getFloat(KEY_AREA_Y, 0.55f));
+                if (overlayAttached && overlayView instanceof GestureOverlayView
+                        && overlayView.isAttachedToWindow()) {
+                    savedAreaActivationAttempts = 0;
+                    return;
+                }
+            }
+        }
+
+        if (++savedAreaActivationAttempts < MAX_SAVED_AREA_ACTIVATION_ATTEMPTS) {
+            mainHandler.postDelayed(savedAreaActivation, SAVED_AREA_ACTIVATION_RETRY_MS);
+        } else {
+            // Keep the regular watchdog as a final recovery path; do not ask
+            // the user to lock/unlock or restart the phone.
+            scheduleHomeForegroundRecovery();
+        }
     }
 
     @Override
@@ -1203,6 +1253,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     public boolean onUnbind(Intent intent) {
         accessibilityServiceActive = false;
         mainHandler.removeCallbacks(homeForegroundRecovery);
+        mainHandler.removeCallbacks(savedAreaActivation);
         unregisterScreenStateReceiver();
         mainHandler.removeCallbacks(overlayHealthCheck);
         hideOverlay();
@@ -1223,6 +1274,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         serviceDestroyed = true;
         accessibilityServiceActive = false;
         mainHandler.removeCallbacks(homeForegroundRecovery);
+        mainHandler.removeCallbacks(savedAreaActivation);
         unregisterScreenStateReceiver();
         mainHandler.removeCallbacks(overlayHealthCheck);
         hideOverlay();
@@ -1416,7 +1468,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                     hideOverlay();
                     Toast.makeText(HomeCircleAccessibilityService.this,
                             "Аймақ сақталды.", Toast.LENGTH_SHORT).show();
-                    scheduleOverlaySync();
+                    scheduleSavedAreaActivation();
                 }
             }, 1000L);
         }
