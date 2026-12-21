@@ -55,6 +55,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private static final String KEY_PAGE_SIGNATURE = "home_page_signature";
     private static final long LAUNCH_COOLDOWN_MS = 1400L;
     private static final long SYNC_DELAY_MS = 220L;
+    // Re-check the selected touch window while Home is visible. Some OEM launchers
+    // detach accessibility overlays without notifying the service.
+    private static final long OVERLAY_HEALTH_CHECK_INTERVAL_MS = 1200L;
     private static final float REQUIRED_TURN_RADIANS = (float) Math.toRadians(300.0d);
     private static final long MIN_GESTURE_MS = 250L;
     private static final long MAX_GESTURE_MS = 9000L;
@@ -98,6 +101,34 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private String shownUpdateVersion;
     private String shownUpdateState;
     private boolean serviceDestroyed;
+    private boolean accessibilityServiceActive;
+    private final Runnable overlayHealthCheck = new Runnable() {
+        @Override public void run() {
+            if (serviceDestroyed || !accessibilityServiceActive) return;
+
+            if (homeForeground) {
+                SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                boolean hasSavedArea = prefs.contains(KEY_AREA_X)
+                        && prefs.contains(KEY_AREA_Y)
+                        && !prefs.getString(KEY_PAGE_SIGNATURE, "").isEmpty()
+                        && !prefs.getBoolean(KEY_PICK_REQUESTED, false);
+                boolean attached = overlayAttached
+                        && overlayView instanceof GestureOverlayView
+                        && overlayView.isAttachedToWindow();
+
+                if (hasSavedArea && !attached && isDefaultHomeInForeground()) {
+                    // Clear stale WindowManager references, then rebuild the capture zone.
+                    hideOverlay();
+                    homeForeground = true;
+                    scheduleOverlaySync();
+                }
+            }
+
+            if (!serviceDestroyed && accessibilityServiceActive) {
+                mainHandler.postDelayed(this, OVERLAY_HEALTH_CHECK_INTERVAL_MS);
+            }
+        }
+    };
     private final Runnable updateCheckLoop = new Runnable() {
         @Override public void run() {
             checkForQazTerUpdate(false);
@@ -125,6 +156,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        accessibilityServiceActive = true;
+        mainHandler.removeCallbacks(overlayHealthCheck);
+        mainHandler.postDelayed(overlayHealthCheck, OVERLAY_HEALTH_CHECK_INTERVAL_MS);
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         homePackageName = resolveDefaultHomePackage();
 
@@ -380,9 +414,11 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         }
 
         String savedSignature = prefs.getString(KEY_PAGE_SIGNATURE, "");
-        String currentSignature = getCurrentHomePageSignature();
-        if (savedSignature.isEmpty() || currentSignature == null
-                || !savedSignature.equals(currentSignature)
+        // The signature is a setup-time proof that the user selected a Home area.
+        // Launcher accessibility trees are dynamic (widgets, icon aliases and OEM
+        // refreshes can change their hash). A hash change must not deactivate a
+        // coordinate the user already selected.
+        if (savedSignature.isEmpty()
                 || !prefs.contains(KEY_AREA_X) || !prefs.contains(KEY_AREA_Y)) {
             hideOverlay();
             return;
@@ -654,6 +690,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         int y = Math.max(0, Math.min(metrics.heightPixels - size, centerY - size / 2));
 
         if (overlayAttached && overlayView instanceof GestureOverlayView
+                && overlayView.isAttachedToWindow()
                 && windowParams != null && windowParams.x == x && windowParams.y == y
                 && windowParams.width == size && windowParams.height == size) {
             return;
@@ -1001,6 +1038,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
+        accessibilityServiceActive = false;
+        mainHandler.removeCallbacks(overlayHealthCheck);
         hideOverlay();
         hideUpdateBanner();
         syncLauncherIconVisibility();
@@ -1009,6 +1048,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(Intent intent) {
+        accessibilityServiceActive = false;
+        mainHandler.removeCallbacks(overlayHealthCheck);
         hideOverlay();
         hideUpdateBanner();
         mainHandler.removeCallbacks(updateCheckLoop);
@@ -1025,6 +1066,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     public void onDestroy() {
         serviceDestroyed = true;
+        accessibilityServiceActive = false;
+        mainHandler.removeCallbacks(overlayHealthCheck);
         hideOverlay();
         hideUpdateBanner();
         mainHandler.removeCallbacksAndMessages(null);
