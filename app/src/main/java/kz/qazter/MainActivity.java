@@ -1285,11 +1285,13 @@ public final class MainActivity extends Activity {
                 .putString("file_path", path)
                 .putString("package_name", prefs.getString(appStateKey(slug, "package_name"), ""))
                 .putString("message", "")
-                .putString("state", "downloaded")
+                .putString("state", "checking")
                 .putLong("downloaded", apk.length())
                 .putLong("total", apk.length())
                 .putBoolean("catalog_waiting_install_access", false);
         editor.apply();
+        QazTerAppDownloadService.saveAppState(this, slug, "checking",
+                apk.length(), apk.length(), path, "");
         runOnUiThread(() -> processDownloadedCatalogApk(apk));
         return "started";
     }
