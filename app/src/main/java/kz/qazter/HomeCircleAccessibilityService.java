@@ -57,7 +57,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private static final long SYNC_DELAY_MS = 220L;
     // Re-check the selected touch window while Home is visible. Some OEM launchers
     // detach accessibility overlays without notifying the service.
-    private static final long OVERLAY_HEALTH_CHECK_INTERVAL_MS = 1200L;
+    private static final long OVERLAY_HEALTH_CHECK_INTERVAL_MS = 500L;
     private static final float REQUIRED_TURN_RADIANS = (float) Math.toRadians(300.0d);
     private static final long MIN_GESTURE_MS = 250L;
     private static final long MAX_GESTURE_MS = 9000L;
@@ -166,7 +166,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (info != null) {
             info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
             info.flags &= ~AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
-            info.eventTypes |= AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED;
+            info.eventTypes |= AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+                    | AccessibilityEvent.TYPE_VIEW_CLICKED
+                    | AccessibilityEvent.TYPE_VIEW_FOCUSED;
             setServiceInfo(info);
         }
 
@@ -208,6 +210,19 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             return;
         }
 
+        if (type == AccessibilityEvent.TYPE_VIEW_CLICKED
+                || type == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+            CharSequence pkg = event.getPackageName();
+            if (homeForeground && homePackageName != null
+                    && pkg != null && homePackageName.contentEquals(pkg)
+                    && isActivityInsideSelectedArea(event)) {
+                // If the touch layer was detached, any Home activity in the
+                // chosen zone immediately requests its restoration.
+                scheduleOverlaySync();
+            }
+            return;
+        }
+
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             String resolved = resolveDefaultHomePackage();
@@ -236,6 +251,41 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
      * The value is checked locally and never saved, logged, or transmitted.
      * Password fields and ordinary text-entry fields are ignored.
      */
+    private boolean isActivityInsideSelectedArea(AccessibilityEvent event) {
+        AccessibilityNodeInfo source = null;
+        try {
+            source = event.getSource();
+            if (source == null || !source.isVisibleToUser()) return false;
+
+            Rect bounds = new Rect();
+            source.getBoundsInScreen(bounds);
+            if (bounds.isEmpty()) return false;
+
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            if (!prefs.contains(KEY_AREA_X) || !prefs.contains(KEY_AREA_Y)
+                    || prefs.getBoolean(KEY_PICK_REQUESTED, false)) return false;
+
+            android.util.DisplayMetrics metrics = getRealScreenMetrics();
+            int centerX = Math.round(prefs.getFloat(KEY_AREA_X, 0.5f)
+                    * metrics.widthPixels);
+            int centerY = Math.round(prefs.getFloat(KEY_AREA_Y, 0.55f)
+                    * metrics.heightPixels);
+            int halfSize = dp(GESTURE_CAPTURE_SIZE_DP) / 2;
+            Rect selectedZone = new Rect(
+                    centerX - halfSize, centerY - halfSize,
+                    centerX + halfSize, centerY + halfSize);
+            return Rect.intersects(selectedZone, bounds);
+        } catch (RuntimeException ignored) {
+            return false;
+        } finally {
+            if (source != null) {
+                try {
+                    source.recycle();
+                } catch (RuntimeException ignored) { }
+            }
+        }
+    }
+
     private void maybeHandleSearchRecovery(AccessibilityEvent event) {
         CharSequence packageValue = event.getPackageName();
         if (packageValue == null) return;
