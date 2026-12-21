@@ -687,7 +687,6 @@ public final class MainActivity extends Activity {
             android.content.SharedPreferences prefs =
                     QazTerAppDownloadService.preferences(this);
             boolean busy = prefs.getBoolean("catalog_install_busy", false);
-            String activeSlug = prefs.getString("catalog_install_busy_slug", "");
             String state = prefs.getString("state", "idle");
             if (busy && isCatalogInstallBusyState(state)) {
                 return false;
@@ -1046,6 +1045,7 @@ public final class MainActivity extends Activity {
         }
         if (apkFile.length() > 150L * 1024L * 1024L) {
             setOnayDownloadState("error", "APK файлының көлемі рұқсат етілген шектен үлкен.");
+            releaseCatalogInstall(this, activeSlug);
             return;
         }
         String slug = prefs.getString("catalog_install_busy_slug", prefs.getString("app_slug", ""));
@@ -1063,6 +1063,7 @@ public final class MainActivity extends Activity {
             if (archive == null || archive.packageName == null
                     || !archive.packageName.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) {
                 setOnayDownloadState("error", "APK ішінен жарамды Android package атауы табылмады.");
+                releaseCatalogInstall(this, slug);
                 return;
             }
 
@@ -1127,7 +1128,7 @@ public final class MainActivity extends Activity {
             setOnayDownloadState("error",
                     exception.getMessage() == null ? "APK пакетін тексеру мүмкін болмады."
                             : exception.getMessage());
-            releaseCatalogInstall(this, slug);
+            releaseCatalogInstall(this, activeSlug);
         }
     }
 
