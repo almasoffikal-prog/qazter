@@ -45,9 +45,12 @@ public final class QazTerOnayInstallReceiver extends BroadcastReceiver {
                     String error = "Android орнату терезесін аша алмады.";
                     prefs.edit().putString("state", "install_failed")
                             .putString("message", error).apply();
+                    String prefix = "app." + slug + ".";
                     QazTerAppDownloadService.saveAppState(context, slug, "install_failed",
-                            prefs.getLong("downloaded", 0L), prefs.getLong("total", -1L),
-                            prefs.getString("file_path", ""), error);
+                            prefs.getLong(prefix + "downloaded", prefs.getLong("downloaded", 0L)),
+                            prefs.getLong(prefix + "total", prefs.getLong("total", -1L)),
+                            prefs.getString(prefix + "file_path", prefs.getString("file_path", "")),
+                            error);
                     launchTerminal(context);
                 }
             }
@@ -68,9 +71,12 @@ public final class QazTerOnayInstallReceiver extends BroadcastReceiver {
                 .putString("message", finalMessage)
                 .remove(sessionKey)
                 .apply();
+        String appPrefix = "app." + slug + ".";
         QazTerAppDownloadService.saveAppState(context, slug, result,
-                prefs.getLong("downloaded", 0L), prefs.getLong("total", -1L),
-                prefs.getString("file_path", ""), finalMessage);
+                prefs.getLong(appPrefix + "downloaded", prefs.getLong("downloaded", 0L)),
+                prefs.getLong(appPrefix + "total", prefs.getLong("total", -1L)),
+                prefs.getString(appPrefix + "file_path", prefs.getString("file_path", "")),
+                finalMessage);
         launchTerminal(context);
     }
 
