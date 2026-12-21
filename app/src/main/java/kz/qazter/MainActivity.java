@@ -1011,12 +1011,45 @@ public final class MainActivity extends Activity {
                 setOnayDownloadState("error", "APK ішінен жарамды Android package атауы табылмады.");
                 return;
             }
+
             String packageName = archive.packageName;
+            long availableVersionCode = getPackageVersionCode(archive);
+            String availableVersionName = archive.versionName == null ? "" : archive.versionName;
             prefs.edit().putString("package_name", packageName).apply();
             QazTerAppDownloadService.saveAppMetadata(this, slug, packageName,
-                    archive.versionName, getPackageVersionCode(archive));
+                    availableVersionName, availableVersionCode);
             QazTerAppDownloadService.saveAppState(this, slug, "downloaded",
                     apkFile.length(), apkFile.length(), apkFile.getAbsolutePath(), "");
+
+            // Never reinstall the same build and never downgrade a newer phone version.
+            // The comparison uses versionCode read from the APK manifest and PackageManager.
+            android.content.pm.PackageInfo installedInfo = null;
+            try {
+                installedInfo = getPackageManager().getPackageInfo(packageName, flags);
+            } catch (android.content.pm.PackageManager.NameNotFoundException notInstalled) {
+                // First installation: Android's installer will handle the normal install flow.
+            } catch (RuntimeException checkFailure) {
+                setOnayDownloadState("check_unavailable",
+                        "Телефондағы орнатылған нұсқаны тексеру мүмкін болмады. Қайта әрекет жасап көріңіз.");
+                return;
+            }
+
+            if (installedInfo != null) {
+                long installedVersionCode = getPackageVersionCode(installedInfo);
+                String installedVersionName = installedInfo.versionName == null
+                        ? "" : installedInfo.versionName;
+                if (availableVersionCode <= installedVersionCode) {
+                    String message = availableVersionCode == installedVersionCode
+                            ? "Соңғы нұсқа орнатылған: " + installedVersionName
+                                    + " (versionCode " + installedVersionCode + "). Қайта орнату қажет емес."
+                            : "Телефондағы нұсқа жаңарақ: " + installedVersionName
+                                    + " (versionCode " + installedVersionCode
+                                    + "). Ескі APK орнатылмайды.";
+                    setOnayDownloadState("already_installed", message);
+                    return;
+                }
+            }
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     && !getPackageManager().canRequestPackageInstalls()) {
                 prefs.edit().putBoolean("catalog_waiting_install_access", true).apply();
@@ -1225,6 +1258,7 @@ public final class MainActivity extends Activity {
         if ("onay".equals(slug) && packageName.isEmpty()) packageName = ONAY_PACKAGE_NAME;
         String versionName = prefs.getString(prefix + "version_name", "");
         long versionCode = prefs.getLong(prefix + "version_code", 0L);
+        String sourceETag = prefs.getString(prefix + "source_etag", "");
 
         if (fileExists && packageName.isEmpty()) {
             try {
@@ -1281,6 +1315,7 @@ public final class MainActivity extends Activity {
             result.put("packageName", packageName);
             result.put("versionName", versionName);
             result.put("versionCode", versionCode);
+            result.put("sourceETag", sourceETag);
             result.put("installedVersion", installedVersion);
             result.put("bytes", prefs.getLong(prefix + "downloaded", 0L));
             result.put("total", prefs.getLong(prefix + "total", -1L));
