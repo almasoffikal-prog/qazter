@@ -144,7 +144,7 @@ public final class MainActivity extends Activity {
         String message = prefs.getString("message", "");
         String script = "if(window.onQazterInstallEvent){window.onQazterInstallEvent("
                 + JSONObject.quote(state) + ","
-                + JSONObject.quote(ONAY_PACKAGE_NAME) + ","
+                + JSONObject.quote(prefs.getString("package_name", ONAY_PACKAGE_NAME)) + ","
                 + JSONObject.quote(message) + ");}";
         webView.post(() -> webView.evaluateJavascript(script, null));
     }
@@ -154,6 +154,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         activityResumed = true;
         resumePendingApkInstallPermission();
+        resumePendingCatalogInstallPermission();
         resumePendingOnayUninstallDecision();
         syncLauncherIconVisibility();
         scheduleLauncherVisibilityRetries();
@@ -570,6 +571,24 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private boolean isValidCatalogSlug(String slug) {
+        return slug != null && slug.matches("[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?");
+    }
+
+    private boolean isTrustedCatalogApkUrl(String value, String slug) {
+        if (!isValidCatalogSlug(slug)) return false;
+        try {
+            Uri uri = Uri.parse(value);
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && TRUSTED_APK_HOST.equalsIgnoreCase(uri.getHost())
+                    && ("/api/download/" + slug).equals(uri.getPath())
+                    && uri.getUserInfo() == null && uri.getPort() == -1
+                    && uri.getQuery() == null && uri.getFragment() == null;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
 
     /**
      * Returns the installed ONAY state using both its exact package name and
@@ -692,6 +711,49 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private boolean startCatalogApkDownload(String slug, String url, String filename) {
+        if (!isTrustedCatalogApkUrl(url, slug)) {
+            setOnayDownloadState("error", "Қолданба APK сілтемесі QazTer каталогына сәйкес емес.");
+            return false;
+        }
+        long id = System.currentTimeMillis();
+        QazTerAppDownloadService.saveState(this, id, "pending", 0L, -1L, "", "");
+        QazTerAppDownloadService.preferences(this).edit()
+                .putString("app_slug", slug).putString("package_name", "")
+                .putBoolean("catalog_waiting_install_access", false).apply();
+        Intent service = new Intent(this, QazTerAppDownloadService.class);
+        service.setAction(QazTerAppDownloadService.ACTION_START);
+        service.putExtra(QazTerAppDownloadService.EXTRA_ID, id);
+        service.putExtra(QazTerAppDownloadService.EXTRA_URL, url);
+        service.putExtra(QazTerAppDownloadService.EXTRA_FILE_NAME,
+                filename == null || filename.trim().isEmpty() ? slug + ".apk" : filename);
+        service.putExtra(QazTerAppDownloadService.EXTRA_APP_SLUG, slug);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service);
+            else startService(service);
+            Toast.makeText(this, "Қолданба APK QazTer ішкі жүктеуімен басталды.",
+                    Toast.LENGTH_LONG).show();
+            return true;
+        } catch (RuntimeException exception) {
+            setOnayDownloadState("download_failed",
+                    exception.getMessage() == null
+                            ? "QazTer ішкі жүктеу қызметін іске қоса алмады."
+                            : exception.getMessage());
+            return false;
+        }
+    }
+
+    private void beginCatalogApkInstall(String slug, String url, String filename) {
+        if (!isTrustedCatalogApkUrl(url, slug)) {
+            setOnayDownloadState("error", "Қолданба APK сілтемесі QazTer каталогына сәйкес емес.");
+            return;
+        }
+        QazTerAppDownloadService.preferences(this).edit()
+                .putString("app_slug", slug).putString("package_name", "")
+                .putBoolean("catalog_waiting_install_access", false).apply();
+        startCatalogApkDownload(slug, url, filename);
+    }
+
     private void beginOnayInstall(String url, String filename) {
         if (!isTrustedApkUrl(url)) {
             setOnayDownloadState("error", "APK сілтемесі QazTer қоймасына сәйкес емес.");
@@ -771,6 +833,23 @@ public final class MainActivity extends Activity {
             setOnayDownloadState("permission_cancelled",
                     "APK орнатуға рұқсат берілмеді.");
         }
+    }
+
+    private void resumePendingCatalogInstallPermission() {
+        android.content.SharedPreferences prefs = QazTerAppDownloadService.preferences(this);
+        if (!prefs.getBoolean("catalog_waiting_install_access", false)) return;
+        prefs.edit().putBoolean("catalog_waiting_install_access", false).apply();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            setOnayDownloadState("permission_cancelled", "Қолданба APK орнатуға рұқсат берілмеді.");
+            return;
+        }
+        String path = prefs.getString("file_path", "");
+        if (path.isEmpty() || !new java.io.File(path).isFile()) {
+            setOnayDownloadState("error", "Орнатуға дайын APK файлы табылмады.");
+            return;
+        }
+        processDownloadedCatalogApk(new java.io.File(path));
     }
 
     private void openOnayUninstallConfirmation() {
@@ -882,6 +961,100 @@ public final class MainActivity extends Activity {
         createOnayPackageInstallerSession(apkFile);
     }
 
+    private void processDownloadedCatalogApk(java.io.File apkFile) {
+        if (apkFile == null || !apkFile.isFile() || apkFile.length() <= 0L) {
+            setOnayDownloadState("error", "Жүктелген APK файлы табылмады.");
+            return;
+        }
+        if (apkFile.length() > 150L * 1024L * 1024L) {
+            setOnayDownloadState("error", "APK файлының көлемі рұқсат етілген шектен үлкен.");
+            return;
+        }
+        android.content.SharedPreferences prefs = QazTerAppDownloadService.preferences(this);
+        String slug = prefs.getString("app_slug", "");
+        if (!isValidCatalogSlug(slug) || "onay".equals(slug)) {
+            setOnayDownloadState("error", "Қолданба каталогының slug мәні жарамсыз.");
+            return;
+        }
+        try {
+            int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+                    : android.content.pm.PackageManager.GET_SIGNATURES;
+            android.content.pm.PackageInfo archive = getPackageManager().getPackageArchiveInfo(
+                    apkFile.getAbsolutePath(), flags);
+            if (archive == null || archive.packageName == null
+                    || !archive.packageName.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) {
+                setOnayDownloadState("error", "APK ішінен жарамды Android package атауы табылмады.");
+                return;
+            }
+            String packageName = archive.packageName;
+            prefs.edit().putString("package_name", packageName).apply();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && !getPackageManager().canRequestPackageInstalls()) {
+                prefs.edit().putBoolean("catalog_waiting_install_access", true).apply();
+                setOnayDownloadState("permission_required",
+                        "APK орнату үшін QazTer-ге осы көзден орнатуға рұқсат беріңіз.");
+                try {
+                    Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(settingsIntent);
+                } catch (RuntimeException exception) {
+                    prefs.edit().putBoolean("catalog_waiting_install_access", false).apply();
+                    setOnayDownloadState("error", "Android орнату рұқсатын ашу мүмкін болмады.");
+                }
+                return;
+            }
+            createCatalogPackageInstallerSession(apkFile, packageName);
+        } catch (RuntimeException exception) {
+            setOnayDownloadState("error",
+                    exception.getMessage() == null ? "APK пакетін тексеру мүмкін болмады."
+                            : exception.getMessage());
+        }
+    }
+
+    private void createCatalogPackageInstallerSession(java.io.File apkFile, String packageName) {
+        PackageInstaller installer = getPackageManager().getPackageInstaller();
+        int sessionId = -1;
+        PackageInstaller.Session session = null;
+        boolean committed = false;
+        try {
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(packageName);
+            sessionId = installer.createSession(params);
+            session = installer.openSession(sessionId);
+            try (java.io.FileInputStream input = new java.io.FileInputStream(apkFile);
+                 java.io.OutputStream output = session.openWrite("base.apk", 0L, -1L)) {
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                session.fsync(output);
+            }
+            Intent callback = new Intent(this, QazTerOnayInstallReceiver.class);
+            callback.setAction(QazTerOnayInstallReceiver.ACTION_INSTALL_STATUS);
+            callback.setPackage(getPackageName());
+            int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) pendingFlags |= PendingIntent.FLAG_MUTABLE;
+            PendingIntent pending = PendingIntent.getBroadcast(this, sessionId, callback, pendingFlags);
+            session.commit(pending.getIntentSender());
+            committed = true;
+            setOnayDownloadState("awaiting_user",
+                    "Android жүйесінде " + packageName + " қолданбасын орнатуды растаңыз.");
+        } catch (Exception exception) {
+            setOnayDownloadState("install_failed",
+                    exception.getMessage() == null ? "Android PackageInstaller сессиясын бастай алмады."
+                            : exception.getMessage());
+            if (sessionId >= 0 && !committed) {
+                try { installer.abandonSession(sessionId); }
+                catch (RuntimeException ignored) { }
+            }
+        } finally {
+            if (session != null) {
+                try { session.close(); } catch (RuntimeException ignored) { }
+            }
+        }
+    }
+
     private void createOnayPackageInstallerSession(java.io.File apkFile) {
         PackageInstaller installer = getPackageManager().getPackageInstaller();
         int sessionId = -1;
@@ -961,6 +1134,35 @@ public final class MainActivity extends Activity {
             result.put("message", message);
         } catch (Exception ignored) {
         }
+        return result.toString();
+    }
+
+    private String getCatalogDownloadStateJson() {
+        android.content.SharedPreferences prefs = QazTerAppDownloadService.preferences(this);
+        String state = prefs.getString("state", "idle");
+        String path = prefs.getString("file_path", "");
+        long id = prefs.getLong("id", -1L);
+        long downloaded = prefs.getLong("downloaded", 0L);
+        long total = prefs.getLong("total", -1L);
+        String message = prefs.getString("message", "");
+        if ("downloaded".equals(state)) {
+            synchronized (this) {
+                if ("downloaded".equals(prefs.getString("state", "idle"))) {
+                    prefs.edit().putString("state", "checking").apply();
+                    runOnUiThread(() -> processDownloadedCatalogApk(
+                            path.isEmpty() ? null : new java.io.File(path)));
+                    state = "checking";
+                }
+            }
+        }
+        JSONObject result = new JSONObject();
+        try {
+            result.put("id", id);
+            result.put("status", state);
+            result.put("downloaded", downloaded);
+            result.put("total", total);
+            result.put("message", message);
+        } catch (Exception ignored) { }
         return result.toString();
     }
 
@@ -1102,6 +1304,19 @@ public final class MainActivity extends Activity {
             setOnayDownloadState("checking_installed", "");
             runOnUiThread(() -> beginOnayInstall(url, filename));
             return "started";
+        }
+
+        @JavascriptInterface
+        public String installCatalogApk(String slug, String url, String filename) {
+            if (!isTrustedCatalogApkUrl(url, slug)) return "untrusted_url";
+            setOnayDownloadState("checking_installed", "");
+            runOnUiThread(() -> beginCatalogApkInstall(slug, url, filename));
+            return "started";
+        }
+
+        @JavascriptInterface
+        public String getCatalogDownloadState() {
+            return getCatalogDownloadStateJson();
         }
 
         @JavascriptInterface

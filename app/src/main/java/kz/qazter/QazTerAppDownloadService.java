@@ -29,11 +29,13 @@ public final class QazTerAppDownloadService extends Service {
     public static final String EXTRA_ID = "download_id";
     public static final String EXTRA_URL = "download_url";
     public static final String EXTRA_FILE_NAME = "file_name";
+    public static final String EXTRA_APP_SLUG = "app_slug";
 
     public static final String PREFS = "qazter_onay_internal_download";
     private static final String CHANNEL_ID = "qazter_onay_download";
     private static final int NOTIFICATION_ID = 7410;
-    private static final long MAX_APK_BYTES = 40L * 1024L * 1024L;
+    private static final long MAX_ONAY_APK_BYTES = 40L * 1024L * 1024L;
+    private static final long MAX_CATALOG_APK_BYTES = 150L * 1024L * 1024L;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private volatile boolean running;
@@ -70,13 +72,17 @@ public final class QazTerAppDownloadService extends Service {
         long id = intent.getLongExtra(EXTRA_ID, -1L);
         String url = intent.getStringExtra(EXTRA_URL);
         String filename = safeFilename(intent.getStringExtra(EXTRA_FILE_NAME));
-        if (id <= 0 || url == null || url.trim().isEmpty()) {
+        String appSlug = intent.getStringExtra(EXTRA_APP_SLUG);
+        if (appSlug == null || appSlug.trim().isEmpty()) appSlug = "onay";
+        if (id <= 0 || url == null || url.trim().isEmpty() || !isAllowedSlug(appSlug)) {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
 
+        preferences(this).edit().putString("app_slug", appSlug).apply();
+        String appTitle = "onay".equals(appSlug) ? "ONAY APK" : "Қолданба APK";
         startForeground(NOTIFICATION_ID, buildNotification(
-                "ONAY APK жүктелуде", "QazTer ішкі жүктеу қызметі", 0, -1));
+                appTitle + " жүктелуде", "QazTer ішкі жүктеу қызметі", 0, -1));
 
         synchronized (this) {
             if (running) return START_NOT_STICKY;
@@ -86,9 +92,10 @@ public final class QazTerAppDownloadService extends Service {
         final long downloadId = id;
         final String downloadUrl = url;
         final String fileName = filename;
+        final String downloadSlug = appSlug;
         executor.execute(() -> {
             try {
-                download(downloadId, downloadUrl, fileName);
+                download(downloadId, downloadUrl, fileName, downloadSlug);
             } finally {
                 synchronized (QazTerAppDownloadService.this) {
                     running = false;
@@ -104,18 +111,27 @@ public final class QazTerAppDownloadService extends Service {
         return START_NOT_STICKY;
     }
 
+    private boolean isAllowedSlug(String slug) {
+        return slug != null && slug.matches("[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?");
+    }
+
     private String safeFilename(String name) {
         if (name == null || name.trim().isEmpty()) return "ONAY.apk";
         return name.replace("/", "_").replace("\\", "_");
     }
 
-    private void download(long id, String sourceUrl, String fileName) {
+    private void download(long id, String sourceUrl, String fileName, String appSlug) {
         HttpURLConnection connection = null;
-        File directory = new File(getFilesDir(), "qazter-onay");
+        File directory = "onay".equals(appSlug)
+                ? new File(getFilesDir(), "qazter-onay")
+                : new File(new File(getFilesDir(), "qazter-catalog"), appSlug);
         File partial = new File(directory, fileName + ".part");
         File completed = new File(directory, fileName);
         long downloaded = 0L;
         long total = -1L;
+        long maxBytes = "onay".equals(appSlug) ? MAX_ONAY_APK_BYTES : MAX_CATALOG_APK_BYTES;
+        String expectedPath = "/api/download/" + appSlug;
+        String appTitle = "onay".equals(appSlug) ? "ONAY APK" : "Қолданба APK";
 
         try {
             if (!directory.isDirectory() && !directory.mkdirs()) {
@@ -126,8 +142,9 @@ public final class QazTerAppDownloadService extends Service {
             if (!"https".equalsIgnoreCase(source.getProtocol())
                     || !"qazterm-app-store.jjjjjjjjjjjjjjae.workers.dev"
                     .equalsIgnoreCase(source.getHost())
-                    || !"/api/download/onay".equals(source.getPath())
-                    || source.getUserInfo() != null || source.getPort() != -1) {
+                    || !expectedPath.equals(source.getPath())
+                    || source.getUserInfo() != null || source.getPort() != -1
+                    || source.getQuery() != null || source.getRef() != null) {
                 throw new SecurityException("APK сілтемесі QazTer қоймасына сәйкес емес.");
             }
 
@@ -138,7 +155,7 @@ public final class QazTerAppDownloadService extends Service {
             connection.setInstanceFollowRedirects(true);
             connection.setUseCaches(false);
             connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
-            connection.setRequestProperty("User-Agent", "QazTer-Android/0.4.18");
+            connection.setRequestProperty("User-Agent", "QazTer-Android/0.4.32");
             connection.setRequestProperty("Cache-Control", "no-cache");
             connection.connect();
 
@@ -147,17 +164,28 @@ public final class QazTerAppDownloadService extends Service {
             if (status != HttpURLConnection.HTTP_OK) {
                 throw new IllegalStateException("Қойма сервері HTTP " + status + " қатесін қайтарды.");
             }
-            if (finalUrl == null || !"https".equalsIgnoreCase(finalUrl.getProtocol())) {
-                throw new SecurityException("APK жүктеу қауіпсіз HTTPS байланысында орындалмады.");
+            if (finalUrl == null || !"https".equalsIgnoreCase(finalUrl.getProtocol())
+                    || !"qazterm-app-store.jjjjjjjjjjjjjjae.workers.dev"
+                    .equalsIgnoreCase(finalUrl.getHost())
+                    || !expectedPath.equals(finalUrl.getPath())) {
+                throw new SecurityException("APK жүктеу қауіпсіз QazTer HTTPS байланысында орындалмады.");
             }
 
-            total = connection.getContentLength();
-            if (total > MAX_APK_BYTES) {
+            total = connection.getContentLengthLong();
+            if (total > maxBytes) {
                 throw new IllegalStateException("APK өлшемі рұқсат етілген шектен үлкен.");
+            }
+            String contentType = connection.getContentType();
+            if (contentType != null) {
+                String lowerType = contentType.toLowerCase(java.util.Locale.ROOT);
+                if (!lowerType.contains("android.package-archive")
+                        && !lowerType.contains("application/octet-stream")) {
+                    throw new IllegalStateException("Қойма APK орнына басқа файл түрін қайтарды.");
+                }
             }
 
             saveState(this, id, "running", 0, total, "", "");
-            updateNotification("ONAY APK жүктелуде", 0, total);
+            updateNotification(appTitle + " жүктелуде", 0, total);
 
             try (InputStream input = new BufferedInputStream(connection.getInputStream());
                  FileOutputStream raw = new FileOutputStream(partial, false);
@@ -167,14 +195,14 @@ public final class QazTerAppDownloadService extends Service {
                 long lastUpdate = 0L;
                 while ((count = input.read(buffer)) != -1) {
                     downloaded += count;
-                    if (downloaded > MAX_APK_BYTES) {
+                    if (downloaded > maxBytes) {
                         throw new IllegalStateException("APK өлшемі рұқсат етілген шектен үлкен.");
                     }
                     output.write(buffer, 0, count);
                     long now = System.currentTimeMillis();
                     if (now - lastUpdate >= 300L) {
                         saveState(this, id, "running", downloaded, total, "", "");
-                        updateNotification("ONAY APK жүктелуде", downloaded, total);
+                        updateNotification(appTitle + " жүктелуде", downloaded, total);
                         lastUpdate = now;
                     }
                 }
@@ -196,13 +224,13 @@ public final class QazTerAppDownloadService extends Service {
             }
 
             saveState(this, id, "downloaded", downloaded, total, completed.getAbsolutePath(), "");
-            updateNotification("ONAY APK жүктелді", downloaded, total);
+            updateNotification(appTitle + " жүктелді", downloaded, total);
         } catch (Exception exception) {
             String message = exception.getMessage();
             if (message == null || message.trim().isEmpty()) message = "APK жүктелмеді.";
             saveState(this, id, "download_failed", downloaded, total, "", message);
             if (partial.exists()) partial.delete();
-            updateNotification("ONAY APK жүктеу қатесі", downloaded, total);
+            updateNotification(appTitle + " жүктеу қатесі", downloaded, total);
         } finally {
             if (connection != null) connection.disconnect();
         }
