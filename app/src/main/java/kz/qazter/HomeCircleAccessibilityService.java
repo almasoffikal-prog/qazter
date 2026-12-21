@@ -42,6 +42,7 @@ import java.security.MessageDigest;
 import java.util.List;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.TreeSet;
 
 /**
  * A user-selected, small Home Screen gesture zone.
@@ -60,6 +61,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private static final String KEY_PAGE_SIGNATURE = "home_page_signature";
     private static final long LAUNCH_COOLDOWN_MS = 1400L;
     private static final long SYNC_DELAY_MS = 220L;
+    private static final long PAGE_CHANGE_SYNC_DELAY_MS = 80L;
+    private static final float MAX_GESTURE_CENTER_OFFSET_DP = 18f;
     private static final long SAVED_AREA_ACTIVATION_RETRY_MS = 300L;
     private static final int MAX_SAVED_AREA_ACTIVATION_ATTEMPTS = 20;
     // Re-check the selected touch window while Home is visible. Some OEM launchers
@@ -171,11 +174,17 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                         && overlayView instanceof GestureOverlayView
                         && overlayView.isAttachedToWindow();
 
-                if (hasSavedArea && !attached && isDefaultHomeInForeground()) {
-                    // Clear stale WindowManager references, then rebuild the capture zone.
+                boolean homeNow = isDeviceReadyForHome() && isDefaultHomeInForeground();
+                if (homeNow != homeForeground) {
+                    setHomeForeground(homeNow);
+                }
+
+                if (homeNow && homeForeground) {
+                    // Check the selected page continuously while Home is awake.
+                    // The gesture layer is hidden on every other Home page.
+                    syncOverlay();
+                } else if (hasSavedArea && attached) {
                     hideOverlay();
-                    homeForeground = true;
-                    scheduleOverlaySync();
                 }
             }
 
@@ -265,7 +274,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             String resolved = resolveDefaultHomePackage();
             if (resolved != null) homePackageName = resolved;
 
-            if (isDefaultHomeInForeground()) {
+            String currentSignature = getCurrentHomePageSignature();
+            if (isSelectedHomePage(currentSignature)) {
                 homeForeground = true;
                 showGestureOverlay(
                         prefs.getFloat(KEY_AREA_X, 0.5f),
@@ -379,7 +389,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             CharSequence pkg = event.getPackageName();
             if (homeForeground && homePackageName != null
                     && (pkg == null || homePackageName.contentEquals(pkg))) {
-                scheduleOverlaySync();
+                // A workspace swipe changes the active Home page. Re-check it
+                // quickly so the zone stops catching touches on the next page.
+                mainHandler.removeCallbacks(overlaySync);
+                mainHandler.postDelayed(overlaySync, PAGE_CHANGE_SYNC_DELAY_MS);
             }
         }
     }
@@ -586,7 +599,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     }
 
     private void syncOverlay() {
-        if (!homeForeground || !isDefaultHomeInForeground()) {
+        if (!homeForeground || !isDeviceReadyForHome()
+                || !isDefaultHomeInForeground()) {
             pickerConfirmationVisible = false;
             hideOverlay();
             hideUpdateBanner();
@@ -607,12 +621,14 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         }
 
         String savedSignature = prefs.getString(KEY_PAGE_SIGNATURE, "");
-        // The signature is a setup-time proof that the user selected a Home area.
-        // Launcher accessibility trees are dynamic (widgets, icon aliases and OEM
-        // refreshes can change their hash). A hash change must not deactivate a
-        // coordinate the user already selected.
         if (savedSignature.isEmpty()
                 || !prefs.contains(KEY_AREA_X) || !prefs.contains(KEY_AREA_Y)) {
+            hideOverlay();
+            return;
+        }
+
+        String currentSignature = getCurrentHomePageSignature();
+        if (!isSelectedHomePage(currentSignature)) {
             hideOverlay();
             return;
         }
@@ -1007,162 +1023,170 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (homePackageName == null) homePackageName = resolveDefaultHomePackage();
         if (homePackageName == null) return false;
 
-        try {
-            List<AccessibilityWindowInfo> windows = getWindows();
-            for (AccessibilityWindowInfo window : windows) {
-                if (window == null) continue;
-                AccessibilityNodeInfo root = window.getRoot();
-                if (root == null) continue;
-                try {
-                    CharSequence pkg = root.getPackageName();
-                    if (pkg != null && homePackageName.contentEquals(pkg)
-                            && (window.isActive() || window.isFocused())) {
-                        return true;
-                    }
-                } finally {
-                    root.recycle();
-                }
-            }
+        if (!isDeviceReadyForHome()) return false;
 
-            AccessibilityNodeInfo activeRoot = getRootInActiveWindow();
-            if (activeRoot != null) {
-                try {
-                    CharSequence pkg = activeRoot.getPackageName();
-                    return pkg != null && homePackageName.contentEquals(pkg);
-                } finally {
-                    activeRoot.recycle();
-                }
-            }
-        } catch (RuntimeException ignored) {
-            return homeForeground || (lastHomeEventTime > 0L
-                    && SystemClock.elapsedRealtime() - lastHomeEventTime < 4500L);
-        }
-        return lastHomeEventTime > 0L
-                && SystemClock.elapsedRealtime() - lastHomeEventTime < 4500L;
-    }
-
-    private String getCurrentHomePageSignature() {
-        if (homePackageName == null) return null;
-        android.util.DisplayMetrics metrics = getRealScreenMetrics();
-        String fallback = homePackageName + "|screen|" + metrics.widthPixels
-                + "x" + metrics.heightPixels + "|orientation|"
-                + getResources().getConfiguration().orientation;
-
-        try {
-            List<AccessibilityWindowInfo> windows = getWindows();
-            for (AccessibilityWindowInfo window : windows) {
-                if (window == null) continue;
-                AccessibilityNodeInfo root = window.getRoot();
-                if (root == null) continue;
-                try {
-                    CharSequence pkg = root.getPackageName();
-                    if (pkg == null || !homePackageName.contentEquals(pkg)) continue;
-
-                    StringBuilder data = new StringBuilder(1024);
-                    int[] count = new int[]{0};
-                    appendPageNodes(root, data, count, 0);
-                    if (count[0] > 0) return sha256(data.toString());
-
-                    StringBuilder sparse = new StringBuilder(fallback)
-                            .append("|root|").append(root.getClassName())
-                            .append("|children|").append(root.getChildCount());
-                    int[] sparseCount = new int[]{0};
-                    appendFallbackPageNodes(root, sparse, sparseCount, 0);
-                    return sha256(sparse.toString());
-                } finally {
-                    root.recycle();
-                }
-            }
-        } catch (RuntimeException ignored) {
-            // Some manufacturers expose only the active root.
-        }
-
+        // The focused window is the top interactive surface. A background Home
+        // window must not count while another app or system screen is on top.
         AccessibilityNodeInfo activeRoot = null;
         try {
             activeRoot = getRootInActiveWindow();
             if (activeRoot != null) {
                 CharSequence pkg = activeRoot.getPackageName();
-                if (pkg != null && homePackageName.contentEquals(pkg)) {
-                    StringBuilder sparse = new StringBuilder(fallback)
-                            .append("|active|").append(activeRoot.getClassName())
-                            .append("|children|").append(activeRoot.getChildCount());
-                    int[] sparseCount = new int[]{0};
-                    appendFallbackPageNodes(activeRoot, sparse, sparseCount, 0);
-                    return sha256(sparse.toString());
-                }
+                return pkg != null && homePackageName.contentEquals(pkg);
             }
         } catch (RuntimeException ignored) {
-            // Fall back to a display fingerprint.
+            return false;
         } finally {
             if (activeRoot != null) activeRoot.recycle();
         }
-        return sha256(fallback);
+
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            for (AccessibilityWindowInfo window : windows) {
+                if (window == null || (!window.isActive() && !window.isFocused())) continue;
+                AccessibilityNodeInfo root = window.getRoot();
+                if (root == null) continue;
+                try {
+                    CharSequence pkg = root.getPackageName();
+                    return pkg != null && homePackageName.contentEquals(pkg);
+                } finally {
+                    root.recycle();
+                }
+            }
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+        return false;
     }
 
-    private void appendFallbackPageNodes(
-            AccessibilityNodeInfo node, StringBuilder out, int[] count, int depth) {
-        if (node == null || depth > 18 || count[0] >= 260) return;
-        if (node.isVisibleToUser()) {
-            Rect bounds = new Rect();
-            node.getBoundsInScreen(bounds);
-            CharSequence cls = node.getClassName();
-            CharSequence id = node.getViewIdResourceName();
-            out.append(cls == null ? "" : cls).append('|')
-                    .append(id == null ? "" : id).append('|')
-                    .append(bounds.left).append(',').append(bounds.top).append(',')
-                    .append(bounds.right).append(',').append(bounds.bottom);
-            if (node.isClickable() || node.isLongClickable()) {
-                CharSequence label = node.getContentDescription();
-                if (label == null || label.length() == 0) label = node.getText();
-                out.append('|').append(label == null ? "" : label);
-            }
-            out.append(';');
-            count[0]++;
+    private boolean isSelectedHomePage(String currentSignature) {
+        if (!homeForeground || !isDeviceReadyForHome()
+                || currentSignature == null || !isDefaultHomeInForeground()) {
+            return false;
         }
-        int children = Math.min(node.getChildCount(), 80);
-        for (int i = 0; i < children && count[0] < 260; i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
-            if (child == null) continue;
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        String selectedSignature = prefs.getString(KEY_PAGE_SIGNATURE, "");
+        return !prefs.getBoolean(KEY_PICK_REQUESTED, false)
+                && prefs.contains(KEY_AREA_X) && prefs.contains(KEY_AREA_Y)
+                && !selectedSignature.isEmpty()
+                && selectedSignature.equals(currentSignature);
+    }
+
+    private String getCurrentHomePageSignature() {
+        if (homePackageName == null || !isDeviceReadyForHome()) return null;
+        android.util.DisplayMetrics metrics = getRealScreenMetrics();
+        Rect viewport = new Rect(0, 0, metrics.widthPixels, metrics.heightPixels);
+        TreeSet<String> pageNodes = new TreeSet<>();
+
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            for (AccessibilityWindowInfo window : windows) {
+                if (window == null || (!window.isActive() && !window.isFocused())) continue;
+                AccessibilityNodeInfo root = window.getRoot();
+                if (root == null) continue;
+                try {
+                    CharSequence pkg = root.getPackageName();
+                    if (pkg == null || !homePackageName.contentEquals(pkg)) continue;
+                    appendPageNodes(root, pageNodes, 0, viewport);
+                    break;
+                } finally {
+                    root.recycle();
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Some launchers expose only the active root.
+        }
+
+        if (pageNodes.isEmpty()) {
+            AccessibilityNodeInfo activeRoot = null;
             try {
-                appendFallbackPageNodes(child, out, count, depth + 1);
+                activeRoot = getRootInActiveWindow();
+                if (activeRoot != null) {
+                    CharSequence pkg = activeRoot.getPackageName();
+                    if (pkg != null && homePackageName.contentEquals(pkg)) {
+                        appendPageNodes(activeRoot, pageNodes, 0, viewport);
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                return null;
             } finally {
-                child.recycle();
+                if (activeRoot != null) activeRoot.recycle();
             }
         }
+
+        // A screen-size-only fingerprint is identical on every Home page.
+        // Require actual visible launcher controls so a missing accessibility
+        // tree cannot accidentally activate the zone on an unrelated page.
+        if (pageNodes.size() < 2) return null;
+
+        StringBuilder data = new StringBuilder(1024)
+                .append(homePackageName).append('|')
+                .append(metrics.widthPixels).append('x').append(metrics.heightPixels)
+                .append("|orientation|")
+                .append(getResources().getConfiguration().orientation).append('|');
+        for (String node : pageNodes) data.append(node).append(';');
+        return sha256(data.toString());
     }
 
     private void appendPageNodes(
-            AccessibilityNodeInfo node, StringBuilder out, int[] count, int depth) {
-        if (node == null || depth > 22 || count[0] >= MAX_SIGNATURE_NODES
+            AccessibilityNodeInfo node, TreeSet<String> pageNodes,
+            int depth, Rect viewport) {
+        if (node == null || depth > 22 || pageNodes.size() >= MAX_SIGNATURE_NODES
                 || !node.isVisibleToUser()) return;
 
         if (node.isClickable() || node.isLongClickable()) {
             Rect bounds = new Rect();
             node.getBoundsInScreen(bounds);
-            if (!bounds.isEmpty()) {
-                CharSequence label = node.getContentDescription();
-                if (label == null || label.length() == 0) label = node.getText();
-                CharSequence className = node.getClassName();
-                out.append(className == null ? "" : className)
-                        .append('|').append(label == null ? "" : label)
-                        .append('|').append(bounds.left).append(',')
-                        .append(bounds.top).append(',')
-                        .append(bounds.right).append(',')
-                        .append(bounds.bottom).append(';');
-                count[0]++;
+            if (!bounds.isEmpty() && Rect.intersects(bounds, viewport)) {
+                long nodeArea = (long) bounds.width() * (long) bounds.height();
+                long viewportArea = (long) viewport.width() * (long) viewport.height();
+                if (nodeArea < viewportArea * 0.85d) {
+                    CharSequence classValue = node.getClassName();
+                    CharSequence idValue = node.getViewIdResourceName();
+                    CharSequence labelValue = node.getContentDescription();
+                    if (labelValue == null || labelValue.length() == 0) {
+                        labelValue = node.getText();
+                    }
+
+                    String className = classValue == null ? "" : classValue.toString();
+                    String viewId = idValue == null ? "" : idValue.toString();
+                    String label = normalizePageLabel(labelValue);
+                    String position = bounds.left + "," + bounds.top + ","
+                            + bounds.right + "," + bounds.bottom;
+
+                    if (!label.isEmpty() || !viewId.isEmpty() || !className.isEmpty()) {
+                        pageNodes.add(className + "|" + viewId + "|" + label
+                                + "|" + position);
+                    }
+                }
             }
         }
 
         int children = Math.min(node.getChildCount(), 100);
-        for (int i = 0; i < children && count[0] < MAX_SIGNATURE_NODES; i++) {
+        for (int i = 0; i < children && pageNodes.size() < MAX_SIGNATURE_NODES; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child == null) continue;
             try {
-                appendPageNodes(child, out, count, depth + 1);
+                appendPageNodes(child, pageNodes, depth + 1, viewport);
             } finally {
                 child.recycle();
             }
         }
+    }
+
+    private String normalizePageLabel(CharSequence source) {
+        if (source == null) return "";
+        String value = source.toString().trim().replaceAll("\\s+", " ")
+                .toLowerCase(Locale.ROOT);
+        if (value.isEmpty()) return "";
+
+        // Exclude labels that change continuously and do not identify a page.
+        if (value.matches("(?:[01]?\\d|2[0-3]):[0-5]\\d(?:\\s*[ap]m)?")
+                || value.matches("\\d{1,2}[%°]")
+                || value.matches("\\d{1,2}\\s*(?:am|pm)")) {
+            return "";
+        }
+        return value;
     }
 
     private String sha256(String value) {
@@ -1195,7 +1219,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         }
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        if (!prefs.contains(KEY_AREA_X) || !prefs.contains(KEY_AREA_Y)) {
+        if (!prefs.contains(KEY_AREA_X) || !prefs.contains(KEY_AREA_Y)
+                || !isSelectedHomePage(getCurrentHomePageSignature())) {
             return false;
         }
 
@@ -1585,6 +1610,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
         private boolean tracking;
         private boolean multiTouch;
+        private String gestureStartPageSignature;
         private long gestureStartTime;
         private int pointCount;
         private float minX;
@@ -1627,11 +1653,20 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
-            if (!homeForeground) return false;
+            if (!homeForeground || !isDeviceReadyForHome()) return false;
             int action = event.getActionMasked();
 
             if (action == MotionEvent.ACTION_DOWN) {
                 if (event.getPointerCount() != 1) return true;
+                String currentSignature = getCurrentHomePageSignature();
+                if (!isSelectedHomePage(currentSignature)) {
+                    gestureStartPageSignature = null;
+                    mainHandler.post(() -> {
+                        if (!serviceDestroyed && accessibilityServiceActive) syncOverlay();
+                    });
+                    return false;
+                }
+                gestureStartPageSignature = currentSignature;
                 beginGesture(event);
                 return true;
             }
@@ -1661,13 +1696,23 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 addGesturePoint(event.getX(0), event.getY(0));
 
                 long duration = event.getEventTime() - gestureStartTime;
-                boolean completed = !multiTouch && isApproximateClockwiseCircle(duration);
+                String currentSignature = getCurrentHomePageSignature();
+                boolean sameSelectedPage = gestureStartPageSignature != null
+                        && gestureStartPageSignature.equals(currentSignature)
+                        && isSelectedHomePage(currentSignature);
+                boolean completed = sameSelectedPage && !multiTouch
+                        && isApproximateClockwiseCircle(duration);
                 tracking = false;
+                gestureStartPageSignature = null;
                 tracePath.reset();
                 invalidate();
 
                 if (completed) {
                     if (!launchTerminalFromHome()) scheduleOverlaySync();
+                } else if (!sameSelectedPage) {
+                    mainHandler.post(() -> {
+                        if (!serviceDestroyed && accessibilityServiceActive) syncOverlay();
+                    });
                 }
                 // Do not replay failed strokes to the Launcher: this keeps its page,
                 // icons and the selected area from being dragged or scrolled.
@@ -1731,6 +1776,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             // overlay. This allows an imperfect circle drawn anywhere inside the zone.
             float cx = (minX + maxX) * 0.5f;
             float cy = (minY + maxY) * 0.5f;
+
+            // Only a circle drawn around the selected point is a command.
+            float offsetFromSelectedPoint = (float) Math.hypot(
+                    cx - getWidth() / 2f, cy - getHeight() / 2f);
+            if (offsetFromSelectedPoint > dp(MAX_GESTURE_CENTER_OFFSET_DP)) {
+                return false;
+            }
 
             float[] radii = new float[pointCount];
             int radiusCount = 0;
@@ -1810,6 +1862,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         void cancelTracking() {
             tracking = false;
             multiTouch = false;
+            gestureStartPageSignature = null;
             pointCount = 0;
             tracePath.reset();
         }
