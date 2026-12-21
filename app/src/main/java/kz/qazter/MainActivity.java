@@ -488,6 +488,7 @@ public final class MainActivity extends Activity {
                 throw new IllegalStateException("APK пакет атауы сәйкес емес: " + candidate.packageName);
             }
             pendingInstallPackage = candidate.packageName;
+            pendingInstallUri = Uri.fromFile(apkFile);
 
             PackageInfo installed = null;
             try {
