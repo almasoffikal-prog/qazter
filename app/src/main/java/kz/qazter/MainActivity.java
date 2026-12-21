@@ -765,6 +765,15 @@ public final class MainActivity extends Activity {
             return;
         }
 
+        android.content.SharedPreferences downloadPrefs =
+                QazTerAppDownloadService.preferences(this);
+        String savedOnayPath = downloadPrefs.getString("app.onay.file_path", "");
+        downloadPrefs.edit().putString("app_slug", "onay")
+                .putString("file_path", savedOnayPath)
+                .putString("package_name",
+                        downloadPrefs.getString("app.onay.package_name", ONAY_PACKAGE_NAME))
+                .apply();
+
         android.content.SharedPreferences prefs =
                 getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE);
         prefs.edit().putBoolean(KEY_INSTALL_FILE_READY, false)
@@ -1213,6 +1222,7 @@ public final class MainActivity extends Activity {
         java.io.File apkFile = path.isEmpty() ? null : new java.io.File(path);
         boolean fileExists = apkFile != null && apkFile.isFile() && apkFile.length() > 0L;
         String packageName = prefs.getString(prefix + "package_name", "");
+        if ("onay".equals(slug) && packageName.isEmpty()) packageName = ONAY_PACKAGE_NAME;
         String versionName = prefs.getString(prefix + "version_name", "");
         long versionCode = prefs.getLong(prefix + "version_code", 0L);
 
@@ -1244,6 +1254,12 @@ public final class MainActivity extends Activity {
                 installed = installedInfo != null;
                 installedVersion = installedInfo == null || installedInfo.versionName == null
                         ? "" : installedInfo.versionName;
+                if ("onay".equals(slug)) {
+                    QazTerAppDownloadService.saveAppMetadata(this, slug, packageName,
+                            installedInfo.versionName,
+                            Build.VERSION.SDK_INT >= 28 ? installedInfo.getLongVersionCode()
+                                    : installedInfo.versionCode);
+                }
             } catch (android.content.pm.PackageManager.NameNotFoundException notInstalled) {
                 installed = false;
             } catch (RuntimeException exception) {
