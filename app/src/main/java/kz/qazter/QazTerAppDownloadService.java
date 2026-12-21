@@ -187,7 +187,7 @@ public final class QazTerAppDownloadService extends Service {
             connection.setInstanceFollowRedirects(true);
             connection.setUseCaches(false);
             connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
-            connection.setRequestProperty("User-Agent", "QazTer-Android/0.4.34");
+            connection.setRequestProperty("User-Agent", "QazTer-Android/0.4.35");
             connection.setRequestProperty("Cache-Control", "no-cache");
             connection.connect();
 
@@ -287,7 +287,7 @@ public final class QazTerAppDownloadService extends Service {
             report.setConnectTimeout(5000);
             report.setReadTimeout(5000);
             report.setUseCaches(false);
-            report.setRequestProperty("User-Agent", "QazTer-Android/0.4.34");
+            report.setRequestProperty("User-Agent", "QazTer-Android/0.4.35");
             int status = report.getResponseCode();
             if (status < 200 || status >= 300) {
                 android.util.Log.w("QazTerDownloads",
