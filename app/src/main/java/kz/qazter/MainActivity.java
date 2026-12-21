@@ -774,23 +774,20 @@ public final class MainActivity extends Activity {
     }
 
     private void openOnayUninstallConfirmation() {
-        try {
-            // Tell the user what to do, then open Android's exact App info page
-            // for the detected package (the same page shown in the reference image).
-            Toast.makeText(this,
-                    "Басқа қолтаңбалы ONAY анықталды. Қолданбаны жойыңыз.",
-                    Toast.LENGTH_LONG).show();
+        // Keep the warning in QazTer itself. Do not send a system notification
+        // or jump straight into Android App info before the user sees the message.
+        setOnayDownloadState("uninstall_confirmation",
+                "Жойыңыз, құрметті қолданушы.");
 
-            Intent details = new Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + ONAY_PACKAGE_NAME));
-            details.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
-            startActivity(details);
+        Intent warning = new Intent(this, QazTerOnayWarningActivity.class);
+        warning.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        try {
+            startActivity(warning);
         } catch (RuntimeException exception) {
-            getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE)
-                    .edit().putBoolean(KEY_WAITING_UNINSTALL, false).apply();
+            android.util.Log.e("QazTerOnay", "Could not open signer warning screen", exception);
             setOnayDownloadState("error",
-                    "ONAY қолданбасының Android басқару бетін ашу мүмкін болмады.");
+                    "Қолтаңба туралы ескерту экранын ашу мүмкін болмады.");
         }
     }
 
