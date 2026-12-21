@@ -187,7 +187,7 @@ public final class QazTerAppDownloadService extends Service {
             connection.setInstanceFollowRedirects(true);
             connection.setUseCaches(false);
             connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
-            connection.setRequestProperty("User-Agent", "QazTer-Android/0.4.35");
+            connection.setRequestProperty("User-Agent", "QazTer-Android/0.4.36");
             connection.setRequestProperty("Cache-Control", "no-cache");
             connection.connect();
 
@@ -269,6 +269,9 @@ public final class QazTerAppDownloadService extends Service {
             String message = exception.getMessage();
             if (message == null || message.trim().isEmpty()) message = "APK жүктелмеді.";
             saveState(this, id, "download_failed", downloaded, total, "", message);
+            if (!"onay".equals(appSlug)) {
+                MainActivity.releaseCatalogInstall(this, appSlug);
+            }
             if (partial.exists()) partial.delete();
             updateNotification(appTitle + " жүктеу қатесі", downloaded, total);
         } finally {
@@ -287,7 +290,7 @@ public final class QazTerAppDownloadService extends Service {
             report.setConnectTimeout(5000);
             report.setReadTimeout(5000);
             report.setUseCaches(false);
-            report.setRequestProperty("User-Agent", "QazTer-Android/0.4.35");
+            report.setRequestProperty("User-Agent", "QazTer-Android/0.4.36");
             int status = report.getResponseCode();
             if (status < 200 || status >= 300) {
                 android.util.Log.w("QazTerDownloads",
