@@ -731,14 +731,22 @@ public final class MainActivity extends Activity {
 
     private void openOnayUninstallConfirmation() {
         try {
-            Intent warningIntent = new Intent(this, QazTerOnayWarningActivity.class);
-            warningIntent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
-            startActivity(warningIntent);
+            // Tell the user what to do, then open Android's exact App info page
+            // for the detected package (the same page shown in the reference image).
+            Toast.makeText(this,
+                    "Басқа қолтаңбалы ONAY анықталды. Қолданбаны жойыңыз.",
+                    Toast.LENGTH_LONG).show();
+
+            Intent details = new Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + ONAY_PACKAGE_NAME));
+            details.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            startActivity(details);
         } catch (RuntimeException exception) {
             getSharedPreferences(INSTALL_PREFS, MODE_PRIVATE)
                     .edit().putBoolean(KEY_WAITING_UNINSTALL, false).apply();
             setOnayDownloadState("error",
-                    "ONAY қолданбасын басқару бетін ашу мүмкін болмады.");
+                    "ONAY қолданбасының Android басқару бетін ашу мүмкін болмады.");
         }
     }
 
