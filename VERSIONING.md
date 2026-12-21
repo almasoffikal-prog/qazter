@@ -3,7 +3,7 @@
 ## Бекітілген бастапқы нұсқа
 
 - Бастапқы бекітілген нұсқа: **0.4.2**
-- Ағымдағы шығарылым: **0.4.35**
+- Ағымдағы шығарылым: **0.4.36**
 - 0.4.2 Android `versionCode`: **10**
 - 0.4.3 Android `versionCode`: **11**
 - 0.4.4 Android `versionCode`: **12**
@@ -38,6 +38,7 @@
 - 0.4.33 Android `versionCode`: **41**
 - 0.4.34 Android `versionCode`: **42**
 - 0.4.35 Android `versionCode`: **43**
+- 0.4.36 Android `versionCode`: **44**
 - Негізгі бастапқы commit: `4a27ae7ac52459958370cf78116c3e4600b42969`
 - Бастапқы GitHub Actions құрастыруы: [Run #105](https://github.com/almasoffikal-prog/qazter/actions/runs/50644579622)
 - Бастапқы тармақ: `release/0.4.2`
