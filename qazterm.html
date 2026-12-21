@@ -301,7 +301,7 @@ function showAppCard(app,state='Орнатылуда...'){
  const mark=document.createElement('div');mark.className='onay-mark app-generic-mark';
  mark.setAttribute('role','img');mark.setAttribute('aria-label',(app.name||'Қолданба')+' белгішесі');
  const logo=document.createElement('div');logo.className='app-initials';
- const initials=app.icon_key==='whatsapp'?'WA':String(app.name||app.slug||'APP').split(/[\\s_-]+/).filter(Boolean).slice(0,2).map(part=>Array.from(part)[0]||'').join('').toUpperCase();
+ const initials=app.icon_key==='whatsapp'?'WA':String(app.name||app.slug||'APP').split(' ').filter(Boolean).slice(0,2).map(part=>Array.from(part)[0]||'').join('').toUpperCase();
  logo.textContent=initials||'APP';mark.appendChild(logo);
  const info=document.createElement('div');info.className='app-info';
  const title=document.createElement('div');title.className='app-name';title.textContent=app.name||app.slug||'Қолданба';
