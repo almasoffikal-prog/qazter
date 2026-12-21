@@ -380,6 +380,12 @@ async function refreshAppDownloadCount(ui,app){
 }
 function finishOnayInstallUi(ui,state,message){
  if(!ui)return;
+ const catalogFinalStates=['already_installed','installed','download_failed','install_failed','install_cancelled','permission_cancelled','check_unavailable','error'];
+ if(ui===window.__qazterCatalogInstallUi&&catalogFinalStates.includes(state)){
+  window.__qazterCatalogInstallActive=false;
+  window.__qazterCatalogInstallUi=null;
+  if(window.__qazterInstallPoll){clearTimeout(window.__qazterInstallPoll);window.__qazterInstallPoll=null;}
+ }
  refreshAppDownloadCount(ui,lastFoundApp);
  ui.card.classList.remove('installing','downloaded','installed','download-error');
  ui.progress.classList.remove('installing','done');
@@ -486,25 +492,31 @@ async function installApp(query=''){
 }
 
 async function installCatalogApp(query=''){
+ if(window.__qazterCatalogInstallActive){
+  print('Алдыңғы қолданбаның нұсқасы тексеріліп немесе орнатылып жатыр. Бір сессия аяқталғанша қайталамаңыз.','line white');
+  return;
+ }
+ window.__qazterCatalogInstallActive=true;
  const typed=String(query||'').trim();
  let apps;
- try{apps=await getApps(typed)}catch(e){print('Қолданбалар каталогын ашу қатесі: '+(e.message||String(e)),'line white');return;}
- if(!apps.length){print('«'+typed+'» атауымен қолданба табылмады.','line white');return;}
+ try{apps=await getApps(typed)}catch(e){window.__qazterCatalogInstallActive=false;print('Қолданбалар каталогын ашу қатесі: '+(e.message||String(e)),'line white');return;}
+ if(!apps.length){window.__qazterCatalogInstallActive=false;print('«'+typed+'» атауымен қолданба табылмады.','line white');return;}
  const queryKey=normalize(typed);
  const app=apps.find(item=>normalize(item.slug||'')===queryKey||normalize(item.name||'')===queryKey)||apps[0];
  if(!app.slug||String(app.platform||'android').toLowerCase()!=='android'){
-  print('Каталогта жарамды Android қолданбасы табылмады.','line white');return;
+  window.__qazterCatalogInstallActive=false;print('Каталогта жарамды Android қолданбасы табылмады.','line white');return;
  }
  if(app.mime_type&&app.mime_type!=='application/vnd.android.package-archive'&&app.mime_type!=='application/octet-stream'){
-  print('Каталогтағы файл APK ретінде белгіленбеген. Орнату тоқтатылды.','line white');return;
+  window.__qazterCatalogInstallActive=false;print('Каталогтағы файл APK ретінде белгіленбеген. Орнату тоқтатылды.','line white');return;
  }
  if(!window.AndroidBridge||typeof AndroidBridge.installCatalogApk!=='function'||typeof AndroidBridge.getCatalogDownloadState!=='function'){
-  print('QazTer каталогынан Android орнату қызметі қолжетімсіз.','line white');return;
+  window.__qazterCatalogInstallActive=false;print('QazTer каталогынан Android орнату қызметі қолжетімсіз.','line white');return;
  }
  const downloadUrl=REPOSITORY_URL+'/download/'+encodeURIComponent(app.slug);
  const fileName=String(app.slug).replace(/[^a-z0-9._-]/gi,'_')+'.apk';
  const ui=showAppCard(app,'Android жүктеу қызметі іске қосылуда...');
  window.__qazterInstallUi=ui;
+ window.__qazterCatalogInstallUi=ui;
  lastFoundApp={...app,download_url:downloadUrl,page_url:downloadUrl};
  try{
   let localState={};
@@ -525,6 +537,13 @@ async function installCatalogApp(query=''){
    started=AndroidBridge.installCatalogApk(app.slug,downloadUrl,fileName);
    ui.status.textContent='Соңғы APK жүктеліп, нұсқасы тексеріледі';
    print(app.name+' үшін жаңа APK немесе жергілікті көшірме жоқ. Нұсқа тексерісі басталды.','line white');
+  }
+  if(started==='busy'){
+   ui.card.remove();
+   window.__qazterCatalogInstallActive=false;
+   window.__qazterCatalogInstallUi=null;
+   print('Бұл қолданба үшін Android-та бір белсенді орнату сессиясы бар. Екіншісі ашылмады.','line white');
+   return;
   }
   if(started==='untrusted_url')throw new Error('Қолданба сілтемесі QazTer каталогына сәйкес емес.');
   if(started!=='started')throw new Error('Android ішкі орнату қызметін бастай алмады: '+String(started));
