@@ -1,3 +1,11 @@
+## 0.4.37 — 2026-12-21
+
+- WhatsApp Settings APK-ның Android манифестінен нақты metadata оқылды: package `com.gamehub.keyboard.api.v2`, versionName `1.89`, versionCode `89`. Каталог API осы мәндерді береді; QazTer орнатылған нұсқаны APK жүктелмей тұрып салыстырады.
+- Орнатылған WhatsApp Settings сервердегі versionCode-пен бірдей немесе жаңарақ болса, 97 МБ APK жүктелмейді және орнатқыш ашылмайды. Тек сервердегі versionCode жоғары болғанда жаңарту басталады.
+- Android manifest-ке WhatsApp Settings package visibility қосылды, сондықтан PackageManager нұсқаны Android 11+ жүйелерінде де тексере алады.
+- Терминалдың жоғарғы каталогына QazTer өз логотипімен, «Орнатылған» күйімен қосылды.
+- `орнату оңай` командасынан кейін шығатын ONAY карточкасы да нақты ONAY логотипін көрсетеді.
+
 ## 0.4.36 — 2026-12-21
 
 - WhatsApp Settings сақталған APK-ны іске қосатын `installSavedCatalogApk` көпіріндегі өзін-өзі қайта шақыру қатесі түзетілді.
