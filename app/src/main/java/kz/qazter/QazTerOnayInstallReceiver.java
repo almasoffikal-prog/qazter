@@ -23,6 +23,11 @@ public final class QazTerOnayInstallReceiver extends BroadcastReceiver {
                 PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         SharedPreferences prefs = QazTerAppDownloadService.preferences(context);
+        int sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+        String sessionKey = "install_slug_" + sessionId;
+        String slug = sessionId > 0
+                ? prefs.getString(sessionKey, prefs.getString("app_slug", "onay"))
+                : prefs.getString("app_slug", "onay");
 
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent confirmation = null;
@@ -37,9 +42,12 @@ public final class QazTerOnayInstallReceiver extends BroadcastReceiver {
                 try {
                     context.startActivity(confirmation);
                 } catch (RuntimeException exception) {
+                    String error = "Android орнату терезесін аша алмады.";
                     prefs.edit().putString("state", "install_failed")
-                            .putString("message", "Android орнату терезесін аша алмады.")
-                            .apply();
+                            .putString("message", error).apply();
+                    QazTerAppDownloadService.saveAppState(context, slug, "install_failed",
+                            prefs.getLong("downloaded", 0L), prefs.getLong("total", -1L),
+                            prefs.getString("file_path", ""), error);
                     launchTerminal(context);
                 }
             }
@@ -55,9 +63,14 @@ public final class QazTerOnayInstallReceiver extends BroadcastReceiver {
             result = "install_failed";
         }
 
+        String finalMessage = message == null ? "" : message;
         prefs.edit().putString("state", result)
-                .putString("message", message == null ? "" : message)
+                .putString("message", finalMessage)
+                .remove(sessionKey)
                 .apply();
+        QazTerAppDownloadService.saveAppState(context, slug, result,
+                prefs.getLong("downloaded", 0L), prefs.getLong("total", -1L),
+                prefs.getString("file_path", ""), finalMessage);
         launchTerminal(context);
     }
 
