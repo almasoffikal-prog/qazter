@@ -131,6 +131,7 @@
   animation:onayLogoReveal .7s cubic-bezier(.2,.8,.2,1) both;
 }
 .app-info{min-width:0;flex:1;position:relative;z-index:1}
+.app-card .app-download-count{margin-top:5px;color:#91bda0;font:500 12px/1.3 Arial,sans-serif}
 .app-name{
   margin:0 0 8px;
   color:#f4fff7;
@@ -313,14 +314,26 @@ function showAppCard(app,state='Орнатылуда...'){
  const info=document.createElement('div');info.className='app-info';
  const title=document.createElement('div');title.className='app-name';title.textContent=app.name||app.slug||'Қолданба';
  const status=document.createElement('div');status.className='app-state';status.textContent=state;
+ const downloadCount=document.createElement('div');downloadCount.className='app-download-count';
+ downloadCount.textContent='Жүктелгені: '+(Number(app.downloads)||0)+' рет';
  const progress=document.createElement('div');progress.className='app-progress installing';
- info.append(title,status,progress);card.append(mark,info);
+ info.append(title,status,downloadCount,progress);card.append(mark,info);
  output.appendChild(card);output.scrollTop=output.scrollHeight;
- return {card,status,progress};
+ return {card,status,progress,downloadCount};
 }
 
+async function refreshAppDownloadCount(ui,app){
+ if(!ui||!ui.downloadCount||!app||!app.slug)return;
+ try{
+  const response=await fetch(REPOSITORY_URL+'/stats/'+encodeURIComponent(app.slug),{cache:'no-store'});
+  if(!response.ok)return;
+  const result=await response.json();
+  if(result.success)ui.downloadCount.textContent='Жүктелгені: '+(Number(result.downloads)||0)+' рет';
+ }catch(_e){}
+}
 function finishOnayInstallUi(ui,state,message){
  if(!ui)return;
+ refreshAppDownloadCount(ui,lastFoundApp);
  ui.card.classList.remove('installing','downloaded','installed','download-error');
  ui.progress.classList.remove('installing','done');
  if(state==='already_installed'||state==='installed'){
@@ -447,11 +460,26 @@ async function installCatalogApp(query=''){
  window.__qazterInstallUi=ui;
  lastFoundApp={...app,download_url:downloadUrl,page_url:downloadUrl};
  try{
-  const started=AndroidBridge.installCatalogApk(app.slug,downloadUrl,fileName);
+  let localState={};
+  try{localState=JSON.parse(AndroidBridge.getCatalogAppState(app.slug)||'{}')}catch(_e){}
+  if(localState.installed){
+   finishOnayInstallUi(ui,'installed','');
+   print('✓ '+app.name+' құрылғыда орнатылған. Қайта жүктеу қажет емес.','line white');
+   return;
+  }
+  let started;
+  if(localState.downloaded){
+   started=AndroidBridge.installSavedCatalogApk(app.slug);
+   if(started==='file_missing')throw new Error('Бұрын жүктелген APK файлы табылмады. Қайта жүктеп көреміз.');
+   ui.status.textContent='Бұрын жүктелген APK тексеріліп жатыр';
+   print(app.name+' APK бұрын жүктелген. Қайта жүктемей, сақталған файл қолданылады.','line white');
+  }else{
+   started=AndroidBridge.installCatalogApk(app.slug,downloadUrl,fileName);
+   ui.status.textContent='Android жүктеуі басталды';
+   print(app.name+' APK файлын QazTer ішкі қызметімен жүктеу басталды.','line white');
+  }
   if(started==='untrusted_url')throw new Error('Қолданба сілтемесі QazTer каталогына сәйкес емес.');
   if(started!=='started')throw new Error('Android ішкі орнату қызметін бастай алмады: '+String(started));
-  ui.status.textContent='Android жүктеуі басталды';
-  print(app.name+' APK файлын QazTer ішкі қызметімен жүктеу басталды.','line white');
   let finished=false;
   const poll=()=>{
    if(finished)return;
@@ -511,7 +539,7 @@ async function runCommand(raw){
  case 'орын':print('/үй/qazterm');break;
  case 'тізім':print('Құжаттар/   Жүктеулер/   жобалар/');break;
  case 'шығар':print(arg);break;
- case 'қойма':try{const apps=await getApps();print('QAZTERM R2 каталогы: '+apps.length+' қолданба.','line white');apps.forEach(a=>print(a.name+' · '+formatBytes(a.file_size)+' · '+a.slug));}catch(e){print('Қойма қатесі: '+(e.message||String(e)),'line white')}break;
+ case 'қойма':try{const apps=await getApps();print('QAZTERM каталогы: '+apps.length+' негізгі қолданба.','line white');apps.forEach(a=>{let local={};try{if(window.AndroidBridge&&AndroidBridge.getCatalogAppState)local=JSON.parse(AndroidBridge.getCatalogAppState(a.slug)||'{}')}catch(_e){}const state=local.installed?'ОРНАТЫЛҒАН':(local.downloaded?'ЖҮКТЕЛГЕН':'ЖҮКТЕЛМЕГЕН');print(a.name+' · '+formatBytes(a.file_size)+' · '+state+' · серверде: '+(Number(a.downloads)||0)+' рет')});}catch(e){print('Қойма қатесі: '+(e.message||String(e)),'line white')}break;
  default:print('Қате: «'+name+'» командасы табылмады.','line white');
  }
  input.value='';
