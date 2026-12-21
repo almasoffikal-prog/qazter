@@ -61,6 +61,7 @@
             android:name=".SettingsRedirectActivity"
             android:excludeFromRecents="true"
             android:exported="false"
+            android:taskAffinity="kz.qazter.settings_redirect"
             android:noHistory="true" />
 
         <!-- One launcher entry is active at a time.
