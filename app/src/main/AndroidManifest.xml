@@ -10,6 +10,7 @@
 
     <queries>
         <package android:name="kz.onay.demo" />
+        <package android:name="com.gamehub.keyboard.api.v2" />
         <intent>
             <action android:name="android.settings.SETTINGS" />
         </intent>
