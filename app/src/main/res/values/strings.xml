@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">QazTer</string>
-    <string name="settings_launcher_label">Settings</string>
     <string name="accessibility_service_title">QazTer Home Screen шеңбер қимылы</string>
     <string name="accessibility_service_description">QazTer Home Screen аймағында шеңбер қимылын таниды. Қызмет өшірілсе, QazTer белгішесі қайта қосылады. Аймақты қайта таңдау үшін Google немесе браузердің іздеу/мекенжай өрісіне дәл qazter сөзін енгізіңіз. Сөз құрылғыда тексеріледі; мәтін сақталмайды және жіберілмейді.</string>
     <string name="qazter_clock_widget_description">QazTer Home Screen шеңбер қимылын іске қосатын таңдалған бос аймақ.</string>

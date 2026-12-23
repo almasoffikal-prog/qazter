@@ -1,3 +1,12 @@
+## 0.4.44 — 2026-12-23
+
+- SettingsLauncher және SettingsRedirectActivity толығымен алынды; Manifest ішінде жалғыз QazTerLauncher MAIN/LAUNCHER alias қалады.
+- Accessibility қызметі қосулы кезде PackageManager.setComponentEnabledSetting() арқылы QazTerLauncher тікелей DISABLED күйіне ауысады; рұқсат алынғанда ENABLED күйіне қайтады.
+- LauncherApps.getActivityList(), queryIntentActivities(), alias тізімін polling жасау және Settings fallback логикасы белгішені басқарудан алынды.
+- Қайта қосу Accessibility қызметінің onUnbind/onDestroy кезеңінде, BOOT_COMPLETED және MY_PACKAGE_REPLACED жүйелік хабарларында PackageManager күйін қайта тексеру арқылы орындалады.
+- getComponentEnabledSetting() тек Android PackageManager компонент күйін растайды; нақты Launcher экранындағы кэшті барлық OEM-де мәжбүрлеп жаңартуға public API жоқ.
+- Android versionCode 52: 0.4.43 нұсқасынан қалыпты жаңарту.
+
 ## 0.4.43 — 2026-12-23
 
 - Accessibility қосылғанда алдымен SettingsLauncher қосылып, оның LauncherApps және PackageManager арқылы MAIN/LAUNCHER тізімінде пайда болғаны бірнеше тұрақты тексеріспен расталады.

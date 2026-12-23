@@ -7,13 +7,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <queries>
         <package android:name="kz.onay.demo" />
         <package android:name="com.gamehub.keyboard.api.v2" />
-        <intent>
-            <action android:name="android.settings.SETTINGS" />
-        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
@@ -52,6 +50,16 @@
             android:name=".QazTerOnayInstallReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".LauncherVisibilityBootReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".QazTerAppDownloadService"
             android:exported="false"
@@ -63,16 +71,7 @@
             android:exported="true"
             android:screenOrientation="unspecified" />
 
-        <activity
-            android:name=".SettingsRedirectActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:taskAffinity="kz.qazter.settings_redirect"
-            android:noHistory="true" />
-
-        <!-- One launcher entry is active at a time.
-             Before Accessibility permission: QazTer alias.
-             After full permission: Settings alias. -->
+        <!-- The only launcher entry. PackageManager disables it while QazTer Accessibility is enabled. -->
         <activity-alias
             android:name=".QazTerLauncher"
             android:targetActivity=".MainActivity"
@@ -81,19 +80,6 @@
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher_round"
             android:label="@string/app_name">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".SettingsLauncher"
-            android:targetActivity=".SettingsRedirectActivity"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@drawable/ic_settings_launcher"
-            android:label="@string/settings_launcher_label">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

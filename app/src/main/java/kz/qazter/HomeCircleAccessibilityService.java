@@ -1306,11 +1306,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         hideUpdateBanner();
         mainHandler.removeCallbacks(updateCheckLoop);
 
-        // Do not automatically re-enable the launcher alias here. Android may
-        // temporarily unbind an enabled Accessibility service on some devices.
-        // The alias is shown only when the secure setting confirms that QazTer
-        // has actually been switched off.
-        syncLauncherIconVisibility();
+        // Reconcile from the actual secure Accessibility setting. A temporary
+        // unbind while permission remains enabled keeps the icon disabled;
+        // revoking permission restores the single QazTer launcher alias.
+        LauncherVisibilityController.syncNow(this);
         scheduleLauncherVisibilityRetries();
         return super.onUnbind(intent);
     }
@@ -1327,10 +1326,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         hideUpdateBanner();
         mainHandler.removeCallbacksAndMessages(null);
 
-        // Re-check after teardown too: the setting may settle just after
-        // onUnbind/onDestroy on OEM Android builds.
-        syncLauncherIconVisibility();
-        scheduleLauncherVisibilityRetries();
+        // Final synchronous reconciliation after service teardown.
+        LauncherVisibilityController.syncNow(this);
         super.onDestroy();
     }
 

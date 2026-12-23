@@ -3,7 +3,7 @@
 ## Бекітілген бастапқы нұсқа
 
 - Бастапқы бекітілген нұсқа: **0.4.2**
-- Ағымдағы шығарылым: **0.4.43**
+- Ағымдағы шығарылым: **0.4.44**
 - 0.4.2 Android `versionCode`: **10**
 - 0.4.3 Android `versionCode`: **11**
 - 0.4.4 Android `versionCode`: **12**
@@ -121,3 +121,5 @@ QazTer жаңартқышы Android DownloadManager-ге тәуелсіз HTTPS 
 - `.github/workflows/validate-release.yml` — main, feature, fix және release тармақтарындағы нұсқалар мен құжаттаманы тексереді.
 - `.github/workflows/android.yml` — main және feature тармақтарында debug APK-ын жасайды; тұрақты signing secrets орнатылса, дәл сол JKS-ті қолданады.
 - `.github/workflows/release.yml` — release тармағындағы нұсқа өзгергенде қолтаңбаланған APK мен GitHub Release жариялайды.
+
+- 0.4.44 Android `versionCode`: **52**

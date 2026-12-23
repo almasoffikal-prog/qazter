@@ -1,15 +1,15 @@
 # QazTer Android
 
-## Нұсқа — 0.4.43
+## Нұсқа — 0.4.44
 
 QazTer Android Home Screen Launcher-ін сақтайды. Терминал Home Screen-дегі қолданушы өзі таңдаған шағын бос аймақта шеңбер салғанда ашылады. Сағат немесе тұрақты виджет қолданылмайды.
 
-### 0.4.43 жаңартуы
-- Accessibility қосылғанда алдымен SettingsLauncher қосылып, оның Android Launcher тізімінде нақты пайда болғаны бірнеше рет расталады.
-- Тек SettingsLauncher тіркелгені расталғаннан кейін QazTerLauncher өшіріледі; QazTer alias тізімнен кеткені расталмайынша Settings-ті жасыру басталмайды.
-- Settings alias-і тіркелмесе, QazTer белгішесі сақталып, кейін қайта тексеріледі. Settings-ті жасыруға OEM Launcher рұқсат бермесе, Settings батырмасы қосулы қалады.
-- Жасырылған және Settings fallback күйлері сақталады: Accessibility оқиғалары келген сайын белгішелер қайта-қайта қосылып-өшірілмейді.
-- Accessibility өшірілсе, Settings жасырылып, QazTer қайта қосылады. Android versionCode 51.
+### 0.4.44 жаңартуы
+- SettingsLauncher және SettingsRedirectActivity толық алынды: QazTer-де жалғыз QazTerLauncher MAIN/LAUNCHER компоненті қалады.
+- Белгіше күйі тек Android PackageManager.setComponentEnabledSetting() арқылы басқарылады. Accessibility қосулы болса QazTerLauncher өшеді; рұқсат алынғанда қайта қосылады.
+- LauncherApps.getActivityList() және queryIntentActivities() белгішені жасыру/тексеру жолынан алынды. Тексеру PackageManager.getComponentEnabledSetting() арқылы тек жүйелік компонент күйін растайды.
+- Accessibility қызметі ажырағанда, құрылғы жүктелгенде және QazTer жаңартылғанда рұқсат күйі қайта оқылып, белгіше тиісті күйге келтіріледі.
+- Android versionCode 52: 0.4.43 нұсқасынан қалыпты қолтаңбаланған жаңарту.
 
 ### 0.4.37 жаңартуы
 - WhatsApp Settings пакетінің нақты `com.gamehub.keyboard.api.v2` атауы және APK нұсқасы (`1.89`, `versionCode=89`) каталогта тіркелді. QazTer енді телефондағы орнатылған нұсқаны APK жүктелмей тұрып салыстырады; бірдей/жаңарақ болса 97 МБ файл мүлде жүктелмейді.
