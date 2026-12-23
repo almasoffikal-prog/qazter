@@ -19,13 +19,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Controls the QazTer Launcher entry according to the Accessibility state.
+ * Controls exactly one visible Android Launcher entry at a time.
  *
  * Without the complete QazTer Accessibility permission, QazTerLauncher is
- * enabled and SettingsLauncher is disabled. After permission is granted, both
- * aliases are disabled first so the QazTer entry disappears entirely. The
- * Settings alias is enabled only as a compatibility fallback when the device
- * Launcher still reports the disabled QazTer alias as visible.
+ * enabled and SettingsLauncher is disabled. When permission is fully granted,
+ * the two aliases are swapped: QazTerLauncher is disabled and SettingsLauncher
+ * is enabled. The terminal's MainActivity and its HTML assets are not changed.
  */
 public final class LauncherVisibilityController {
     private static final String TAG = "QazTerLauncherVisibility";
@@ -99,6 +98,13 @@ public final class LauncherVisibilityController {
         final boolean permissionGranted =
                 isAccessibilityPermissionGranted(context);
 
+        final int qazterDesiredState = permissionGranted
+                ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                : PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+        final int settingsDesiredState = permissionGranted
+                ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+
         final ComponentName qazterAlias =
                 new ComponentName(context, QAZTER_LAUNCHER_ALIAS);
         final ComponentName settingsAlias =
@@ -110,22 +116,6 @@ public final class LauncherVisibilityController {
             flags |= PackageManager.SYNCHRONOUS;
         }
 
-        if (permissionGranted) {
-            synchronizeGrantedMode(context, manager, qazterAlias, settingsAlias, flags);
-        } else {
-            synchronizeSetupMode(context, manager, qazterAlias, settingsAlias, flags);
-        }
-    }
-
-    /**
-     * Before Accessibility is granted, keep one usable QazTer entry visible.
-     */
-    private static void synchronizeSetupMode(
-            Context context,
-            PackageManager manager,
-            ComponentName qazterAlias,
-            ComponentName settingsAlias,
-            int flags) {
         int qazterState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
         int settingsState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
         boolean qazterListed = false;
@@ -133,11 +123,15 @@ public final class LauncherVisibilityController {
 
         for (int attempt = 0; attempt < 4; attempt++) {
             try {
-                // Hide the Settings fallback before restoring the QazTer entry.
-                applyComponentState(manager, settingsAlias,
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
-                applyComponentState(manager, qazterAlias,
-                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
+                // Disable the old entry before enabling its replacement, so
+                // the app drawer does not intentionally expose two QazTer rows.
+                if (permissionGranted) {
+                    applyComponentState(manager, qazterAlias, qazterDesiredState, flags);
+                    applyComponentState(manager, settingsAlias, settingsDesiredState, flags);
+                } else {
+                    applyComponentState(manager, settingsAlias, settingsDesiredState, flags);
+                    applyComponentState(manager, qazterAlias, qazterDesiredState, flags);
+                }
 
                 qazterState = manager.getComponentEnabledSetting(qazterAlias);
                 settingsState = manager.getComponentEnabledSetting(settingsAlias);
@@ -145,9 +139,11 @@ public final class LauncherVisibilityController {
                 settingsListed = isLauncherAliasListed(context, settingsAlias);
 
                 boolean stateMatches =
-                        qazterState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                                && settingsState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-                boolean listMatches = qazterListed && !settingsListed;
+                        qazterState == qazterDesiredState
+                                && settingsState == settingsDesiredState;
+                boolean listMatches =
+                        qazterListed == !permissionGranted
+                                && settingsListed == permissionGranted;
                 if (stateMatches && listMatches) break;
 
                 if (attempt < 3) Thread.sleep(180L);
@@ -155,135 +151,32 @@ public final class LauncherVisibilityController {
                 Thread.currentThread().interrupt();
                 break;
             } catch (RuntimeException exception) {
-                Log.e(TAG, "Could not restore the QazTer Launcher entry", exception);
+                Log.e(TAG, "Could not swap QazTer/Settings Launcher aliases", exception);
                 break;
             }
         }
 
         boolean stateMatches =
-                qazterState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                        && settingsState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-        boolean listMatches = qazterListed && !settingsListed;
+                qazterState == qazterDesiredState
+                        && settingsState == settingsDesiredState;
+        boolean listMatches =
+                qazterListed == !permissionGranted
+                        && settingsListed == permissionGranted;
 
         if (!stateMatches || !listMatches) {
             Log.w(TAG,
-                    "QazTer Launcher restore mismatch: accessibilityGranted=false"
+                    "Launcher alias swap mismatch: accessibilityGranted="
+                            + permissionGranted
                             + ", qazterState=" + qazterState
                             + ", settingsState=" + settingsState
                             + ", qazterListed=" + qazterListed
                             + ", settingsListed=" + settingsListed);
         } else {
-            Log.i(TAG, "QazTer Launcher entry restored: accessibilityGranted=false");
-        }
-    }
-
-    /**
-     * After Accessibility is granted, hide both entries first. Only expose the
-     * Settings redirect when the QazTer alias still appears in the Launcher's
-     * enabled activity list after repeated disable-and-verify attempts.
-     */
-    private static void synchronizeGrantedMode(
-            Context context,
-            PackageManager manager,
-            ComponentName qazterAlias,
-            ComponentName settingsAlias,
-            int flags) {
-        int qazterState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
-        int settingsState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
-        boolean qazterListed = false;
-        boolean settingsListed = false;
-
-        for (int attempt = 0; attempt < 4; attempt++) {
-            try {
-                // Normal mode: there should be no QazTer or Settings app icon.
-                applyComponentState(manager, qazterAlias,
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
-                applyComponentState(manager, settingsAlias,
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
-
-                qazterState = manager.getComponentEnabledSetting(qazterAlias);
-                settingsState = manager.getComponentEnabledSetting(settingsAlias);
-                qazterListed = isLauncherAliasListed(context, qazterAlias);
-                settingsListed = isLauncherAliasListed(context, settingsAlias);
-
-                boolean qazterHidden =
-                        qazterState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                                && !qazterListed;
-                boolean settingsHidden =
-                        settingsState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                                && !settingsListed;
-                if (qazterHidden && settingsHidden) break;
-
-                if (attempt < 3) Thread.sleep(180L);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (RuntimeException exception) {
-                Log.e(TAG, "Could not hide the QazTer Launcher entry", exception);
-                break;
-            }
-        }
-
-        boolean qazterHidden =
-                qazterState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                        && !qazterListed;
-
-        try {
-            // Never re-enable QazTer after permission is granted.
-            applyComponentState(manager, qazterAlias,
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
-
-            if (qazterHidden) {
-                // The normal path succeeded: leave the fallback hidden too.
-                applyComponentState(manager, settingsAlias,
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
-            } else {
-                // Compatibility path: retain a working Settings entry instead
-                // of bringing the QazTer launcher button back.
-                applyComponentState(manager, settingsAlias,
-                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
-            }
-
-            qazterState = manager.getComponentEnabledSetting(qazterAlias);
-            settingsState = manager.getComponentEnabledSetting(settingsAlias);
-            qazterListed = isLauncherAliasListed(context, qazterAlias);
-            settingsListed = isLauncherAliasListed(context, settingsAlias);
-
-            if (qazterHidden) {
-                boolean hiddenStateMatches =
-                        qazterState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                                && settingsState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-                if (!hiddenStateMatches || qazterListed) {
-                    Log.w(TAG,
-                            "Launcher hide verification mismatch: accessibilityGranted=true"
-                                    + ", qazterState=" + qazterState
-                                    + ", settingsState=" + settingsState
-                                    + ", qazterListed=" + qazterListed
-                                    + ", settingsListed=" + settingsListed);
-                } else {
-                    Log.i(TAG,
-                            "Launcher entries hidden: accessibilityGranted=true, visibleEntry=none");
-                }
-            } else {
-                boolean fallbackMatches =
-                        qazterState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                                && settingsState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                                && settingsListed;
-                if (!fallbackMatches) {
-                    Log.w(TAG,
-                            "Settings fallback verification mismatch: accessibilityGranted=true"
-                                    + ", qazterState=" + qazterState
-                                    + ", settingsState=" + settingsState
-                                    + ", qazterListed=" + qazterListed
-                                    + ", settingsListed=" + settingsListed);
-                } else {
-                    Log.i(TAG,
-                            "QazTer alias remains listed; Settings fallback active: "
-                                    + "accessibilityGranted=true, visibleEntry=Settings");
-                }
-            }
-        } catch (RuntimeException exception) {
-            Log.e(TAG, "Could not apply the final QazTer Launcher visibility mode", exception);
+            Log.i(TAG,
+                    "Launcher alias swap complete: accessibilityGranted="
+                            + permissionGranted
+                            + ", visibleEntry="
+                            + (permissionGranted ? "Settings" : "QazTer"));
         }
     }
 
