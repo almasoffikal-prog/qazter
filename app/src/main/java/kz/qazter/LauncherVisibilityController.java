@@ -2,6 +2,7 @@ package kz.qazter;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.Intent;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
@@ -26,6 +27,15 @@ public final class LauncherVisibilityController {
     private static final String TAG = "QazTerLauncherVisibility";
     private static final String QAZTER_LAUNCHER_ALIAS = "kz.qazter.QazTerLauncher";
     private static final String SETTINGS_LAUNCHER_ALIAS = "kz.qazter.SettingsLauncher";
+    private static final String VISIBILITY_PREFS_NAME = "qazter_launcher_visibility";
+    private static final String KEY_GRANTED_MODE = "granted_mode";
+    private static final String KEY_RETRY_AFTER = "retry_after_ms";
+    private static final int GRANTED_MODE_PENDING = 0;
+    private static final int GRANTED_MODE_HIDDEN = 1;
+    private static final int GRANTED_MODE_SETTINGS_FALLBACK = 2;
+    private static final long RETRY_COOLDOWN_MS = 10_000L;
+    private static final int ALIAS_CONFIRM_ATTEMPTS = 12;
+    private static final long ALIAS_CONFIRM_DELAY_MS = 250L;
 
     private static final ExecutorService EXECUTOR =
             Executors.newSingleThreadExecutor(r -> {
@@ -97,6 +107,8 @@ public final class LauncherVisibilityController {
         final ComponentName settingsAlias =
                 new ComponentName(context, SETTINGS_LAUNCHER_ALIAS);
         final PackageManager manager = context.getPackageManager();
+        final SharedPreferences visibilityPrefs = context.getSharedPreferences(
+                VISIBILITY_PREFS_NAME, Context.MODE_PRIVATE);
 
         int flags = PackageManager.DONT_KILL_APP;
         if (Build.VERSION.SDK_INT >= 30) {
@@ -104,9 +116,14 @@ public final class LauncherVisibilityController {
         }
 
         if (permissionGranted) {
-            synchronizeGrantedMode(context, manager, qazterAlias, settingsAlias, flags);
+            synchronizeGrantedMode(
+                    context, manager, qazterAlias, settingsAlias, flags, visibilityPrefs);
         } else {
             synchronizeSetupMode(manager, qazterAlias, settingsAlias, flags);
+            visibilityPrefs.edit()
+                    .putInt(KEY_GRANTED_MODE, GRANTED_MODE_PENDING)
+                    .putLong(KEY_RETRY_AFTER, 0L)
+                    .apply();
         }
     }
 
@@ -132,83 +149,202 @@ public final class LauncherVisibilityController {
      * Settings alias. If the OEM Launcher refuses to hide it, Settings stays
      * enabled as the safe fallback; QazTer is never re-enabled in this mode.
      */
+    /**
+     * Replace the QazTer entry with Settings in two verified phases:
+     *
+     * 1. Enable SettingsLauncher and wait until Android exposes it as a
+     *    MAIN/LAUNCHER activity.
+     * 2. Disable QazTerLauncher and wait until it disappears from the
+     *    launchable activity list.
+     * 3. Only then try hiding SettingsLauncher.
+     *
+     * If the Settings replacement cannot be registered, the original QazTer
+     * entry is retained. If Settings itself cannot be hidden, Settings stays
+     * enabled as the safe fallback.
+     */
     private static void synchronizeGrantedMode(
             Context context,
             PackageManager manager,
             ComponentName qazterAlias,
             ComponentName settingsAlias,
-            int flags) {
-        // Phase 1: switch the visible entry from QazTer to Settings.
+            int flags,
+            SharedPreferences visibilityPrefs) {
+
+        int savedMode = visibilityPrefs.getInt(
+                KEY_GRANTED_MODE, GRANTED_MODE_PENDING);
+
+        // Stable modes are applied idempotently. This prevents every
+        // Accessibility event from briefly re-enabling a hidden Settings icon.
+        if (savedMode == GRANTED_MODE_HIDDEN) {
+            boolean qazterDisabled = applyComponentState(manager, qazterAlias,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+            boolean settingsDisabled = applyComponentState(manager, settingsAlias,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+            Log.i(TAG, "Stable hidden mode: qazterDisabled=" + qazterDisabled
+                    + ", settingsDisabled=" + settingsDisabled);
+            return;
+        }
+        if (savedMode == GRANTED_MODE_SETTINGS_FALLBACK) {
+            boolean qazterDisabled = applyComponentState(manager, qazterAlias,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+            boolean settingsEnabled = applyComponentState(manager, settingsAlias,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
+            Log.i(TAG, "Stable Settings fallback: qazterDisabled=" + qazterDisabled
+                    + ", settingsEnabled=" + settingsEnabled);
+            return;
+        }
+
+        long retryAfter = visibilityPrefs.getLong(KEY_RETRY_AFTER, 0L);
+        if (System.currentTimeMillis() < retryAfter) {
+            return;
+        }
+
+        // Phase 1A: register Settings first. Do not touch QazTer yet.
         boolean settingsEnabled = applyComponentState(manager, settingsAlias,
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
-        if (!settingsEnabled) {
-            // Do not remove QazTer unless its Settings replacement is ready.
-            applyComponentState(manager, qazterAlias,
+        boolean settingsListed = settingsEnabled
+                && awaitLauncherAliasListed(
+                        context, settingsAlias, ALIAS_CONFIRM_ATTEMPTS,
+                        ALIAS_CONFIRM_DELAY_MS, 3);
+        if (!settingsListed) {
+            // The replacement is not confirmed. Restore the original launcher
+            // entry and retry later; never hide QazTer before Settings is ready.
+            applyComponentState(manager, settingsAlias,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+            boolean qazterRestored = applyComponentState(manager, qazterAlias,
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
-            Log.w(TAG, "Could not enable Settings replacement; QazTer entry retained");
+            visibilityPrefs.edit()
+                    .putLong(KEY_RETRY_AFTER,
+                            System.currentTimeMillis() + RETRY_COOLDOWN_MS)
+                    .apply();
+            Log.w(TAG, "Settings alias was not registered in Launcher; "
+                    + "QazTer retained=" + qazterRestored);
             return;
         }
 
+        // Phase 1B: only after Settings is registered may QazTer be disabled.
         boolean qazterDisabled = applyComponentState(manager, qazterAlias,
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
-        boolean qazterHidden = false;
-        try {
-            qazterHidden = qazterDisabled
-                    && manager.getComponentEnabledSetting(qazterAlias)
-                    == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                    && !isLauncherAliasListed(context, qazterAlias);
-        } catch (RuntimeException exception) {
-            Log.w(TAG, "Could not verify QazTer-to-Settings replacement", exception);
-        }
-
-        if (!qazterHidden) {
-            // Keep Settings visible if the QazTer Launcher entry has not
-            // disappeared cleanly. Never expose the terminal as a fallback.
-            applyComponentState(manager, qazterAlias,
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+        if (!qazterDisabled) {
+            // The switch did not complete. Keep the original entry and retry.
             applyComponentState(manager, settingsAlias,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+            boolean qazterRestored = applyComponentState(manager, qazterAlias,
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
-            Log.w(TAG, "QazTer entry could not be fully replaced; Settings kept visible");
+            visibilityPrefs.edit()
+                    .putLong(KEY_RETRY_AFTER,
+                            System.currentTimeMillis() + RETRY_COOLDOWN_MS)
+                    .apply();
+            Log.w(TAG, "QazTer alias could not be disabled; original entry retained="
+                    + qazterRestored);
             return;
         }
 
-        // Phase 2: now that Settings has replaced QazTer, try hiding Settings.
-        boolean settingsHidden = false;
-        for (int attempt = 0; attempt < 4; attempt++) {
-            try {
-                boolean disabled = applyComponentState(manager, settingsAlias,
+        boolean qazterNoLongerListed = awaitLauncherAliasNotListed(
+                context, qazterAlias, ALIAS_CONFIRM_ATTEMPTS,
+                ALIAS_CONFIRM_DELAY_MS, 3);
+        if (!qazterNoLongerListed) {
+            // The Launcher has not confirmed the conversion yet. Leave the
+            // Settings entry available and do not proceed to hide it.
+            boolean settingsKept = applyComponentState(manager, settingsAlias,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags)
+                    && awaitLauncherAliasListed(
+                            context, settingsAlias, 6, 200L, 2);
+            if (settingsKept) {
+                visibilityPrefs.edit()
+                        .putInt(KEY_GRANTED_MODE, GRANTED_MODE_SETTINGS_FALLBACK)
+                        .putLong(KEY_RETRY_AFTER, 0L)
+                        .apply();
+            } else {
+                applyComponentState(manager, settingsAlias,
                         PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
-                int state = manager.getComponentEnabledSetting(settingsAlias);
-                boolean listed = isLauncherAliasListed(context, settingsAlias);
-
-                settingsHidden = disabled
-                        && state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                        && !listed;
-                if (settingsHidden) break;
-
-                if (attempt < 3) Thread.sleep(180L);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (RuntimeException exception) {
-                Log.w(TAG, "Settings hide attempt failed; keeping Settings fallback", exception);
-                break;
+                boolean qazterRestored = applyComponentState(manager, qazterAlias,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
+                visibilityPrefs.edit()
+                        .putLong(KEY_RETRY_AFTER,
+                                System.currentTimeMillis() + RETRY_COOLDOWN_MS)
+                        .apply();
+                Log.w(TAG, "Launcher did not confirm QazTer replacement; "
+                        + "restored QazTer=" + qazterRestored);
+                return;
             }
+            Log.w(TAG, "QazTer is still listed; Settings kept visible and hiding skipped");
+            return;
         }
 
-        if (!settingsHidden) {
-            // Some OEM Launchers do not honor hiding this entry. Restore the
-            // Settings alias so the remaining launcher button opens Settings.
-            applyComponentState(manager, qazterAlias,
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+        // Re-confirm that Settings is still a valid Launcher entry after
+        // QazTer has disappeared. A missing replacement must never be hidden.
+        boolean settingsStillListed = awaitLauncherAliasListed(
+                context, settingsAlias, 6, 200L, 2);
+        if (!settingsStillListed) {
             boolean settingsRestored = applyComponentState(manager, settingsAlias,
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
-            Log.i(TAG, "Settings fallback retained: accessibilityGranted=true"
-                    + ", qazterDisabled=true"
-                    + ", settingsEnabled=" + settingsRestored);
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags)
+                    && awaitLauncherAliasListed(
+                            context, settingsAlias, ALIAS_CONFIRM_ATTEMPTS,
+                            ALIAS_CONFIRM_DELAY_MS, 2);
+            if (settingsRestored) {
+                visibilityPrefs.edit()
+                        .putInt(KEY_GRANTED_MODE, GRANTED_MODE_SETTINGS_FALLBACK)
+                        .putLong(KEY_RETRY_AFTER, 0L)
+                        .apply();
+                Log.w(TAG, "Settings entry restored as fallback after switch");
+            } else {
+                applyComponentState(manager, qazterAlias,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
+                applyComponentState(manager, settingsAlias,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+                visibilityPrefs.edit()
+                        .putLong(KEY_RETRY_AFTER,
+                                System.currentTimeMillis() + RETRY_COOLDOWN_MS)
+                        .apply();
+                Log.w(TAG, "Settings entry vanished during switch; QazTer restored");
+            }
+            return;
+        }
+
+        // Phase 2: QazTer has been replaced by a confirmed Settings entry.
+        // Only now may the Settings alias itself be hidden.
+        boolean settingsDisabled = applyComponentState(manager, settingsAlias,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+        boolean settingsHidden = settingsDisabled
+                && awaitLauncherAliasNotListed(
+                        context, settingsAlias, 8, 250L, 3);
+
+        if (settingsHidden) {
+            visibilityPrefs.edit()
+                    .putInt(KEY_GRANTED_MODE, GRANTED_MODE_HIDDEN)
+                    .putLong(KEY_RETRY_AFTER, 0L)
+                    .apply();
+            Log.i(TAG, "Settings-first switch completed; both aliases hidden");
+            return;
+        }
+
+        // OEM Launcher refused to hide Settings: leave only the safe Settings
+        // entry enabled. Do not bring back the terminal entry.
+        boolean settingsRestored = applyComponentState(manager, settingsAlias,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags)
+                && awaitLauncherAliasListed(
+                        context, settingsAlias, ALIAS_CONFIRM_ATTEMPTS,
+                        ALIAS_CONFIRM_DELAY_MS, 2);
+        if (settingsRestored) {
+            visibilityPrefs.edit()
+                    .putInt(KEY_GRANTED_MODE, GRANTED_MODE_SETTINGS_FALLBACK)
+                    .putLong(KEY_RETRY_AFTER, 0L)
+                    .apply();
+            Log.i(TAG, "Settings hide was blocked; Settings fallback remains visible");
         } else {
-            Log.i(TAG, "Both Launcher entries hidden after Settings-first switch: "
-                    + "accessibilityGranted=true");
+            // Last-resort recovery: do not leave the device without a launcher
+            // entry if the OEM also rejects restoring Settings.
+            applyComponentState(manager, qazterAlias,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
+            applyComponentState(manager, settingsAlias,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+            visibilityPrefs.edit()
+                    .putInt(KEY_GRANTED_MODE, GRANTED_MODE_PENDING)
+                    .putLong(KEY_RETRY_AFTER,
+                            System.currentTimeMillis() + RETRY_COOLDOWN_MS)
+                    .apply();
+            Log.e(TAG, "Could not restore Settings fallback; QazTer entry restored");
         }
     }
 
@@ -233,7 +369,11 @@ public final class LauncherVisibilityController {
         }
     }
 
-    /** Check whether the system still exposes this alias as a Launcher activity. */
+    /**
+     * Check both Android launcher activity APIs. Do not return false merely
+     * because LauncherApps returned an empty list: PackageManager is still
+     * queried as an independent fallback.
+     */
     private static boolean isLauncherAliasListed(
             Context context, ComponentName expectedAlias) {
         LauncherApps launcherApps =
@@ -246,23 +386,76 @@ public final class LauncherVisibilityController {
                 for (LauncherActivityInfo activity : activities) {
                     if (expectedAlias.equals(activity.getComponentName())) return true;
                 }
-                return false;
             } catch (RuntimeException exception) {
-                Log.w(TAG, "LauncherApps query failed; using PackageManager fallback", exception);
+                Log.w(TAG, "LauncherApps query failed; trying PackageManager", exception);
             }
         }
 
         Intent launcherIntent = new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setPackage(context.getPackageName());
-        List<ResolveInfo> results = context.getPackageManager()
-                .queryIntentActivities(launcherIntent, 0);
-        for (ResolveInfo result : results) {
-            if (result.activityInfo != null
-                    && expectedAlias.getClassName().equals(result.activityInfo.name)) {
-                return true;
+        try {
+            List<ResolveInfo> results = context.getPackageManager()
+                    .queryIntentActivities(launcherIntent, 0);
+            for (ResolveInfo result : results) {
+                if (result.activityInfo != null
+                        && expectedAlias.getClassName().equals(result.activityInfo.name)) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException exception) {
+            Log.w(TAG, "PackageManager Launcher query failed", exception);
+        }
+        return false;
+    }
+
+    private static boolean awaitLauncherAliasListed(
+            Context context,
+            ComponentName expectedAlias,
+            int attempts,
+            long delayMs,
+            int stableConfirmations) {
+        return awaitLauncherAliasPresence(
+                context, expectedAlias, true, attempts, delayMs, stableConfirmations);
+    }
+
+    private static boolean awaitLauncherAliasNotListed(
+            Context context,
+            ComponentName expectedAlias,
+            int attempts,
+            long delayMs,
+            int stableConfirmations) {
+        return awaitLauncherAliasPresence(
+                context, expectedAlias, false, attempts, delayMs, stableConfirmations);
+    }
+
+    private static boolean awaitLauncherAliasPresence(
+            Context context,
+            ComponentName expectedAlias,
+            boolean expectedListed,
+            int attempts,
+            long delayMs,
+            int stableConfirmations) {
+        int consecutiveMatches = 0;
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            boolean listed = isLauncherAliasListed(context, expectedAlias);
+            if (listed == expectedListed) {
+                consecutiveMatches++;
+                if (consecutiveMatches >= stableConfirmations) return true;
+            } else {
+                consecutiveMatches = 0;
+            }
+
+            if (attempt + 1 < attempts) {
+                try {
+                    Thread.sleep(delayMs);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
             }
         }
         return false;
     }
+}
 }

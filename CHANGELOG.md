@@ -1,3 +1,11 @@
+## 0.4.43 — 2026-12-23
+
+- Accessibility қосылғанда алдымен SettingsLauncher қосылып, оның LauncherApps және PackageManager арқылы MAIN/LAUNCHER тізімінде пайда болғаны бірнеше тұрақты тексеріспен расталады.
+- SettingsLauncher тіркелгені расталғаннан кейін ғана QazTerLauncher өшіріледі. QazTer alias тізімнен кеткені расталмайынша Settings alias-ті жасыру әрекеті басталмайды.
+- Settings alias-і тіркелмесе, QazTer бастапқы белгіше ретінде сақталып, кейін қайта тексеріледі. Settings-ті жасыру сәтсіз болса, Settings батырмасы қосулы қалады.
+- Жасырылған және Settings fallback режимдері SharedPreferences ішінде сақталады; әр Accessibility оқиғасында белгішелерді қайта-қайта ауыстыру тоқтатылды.
+- Android versionCode 51: 0.4.42 нұсқасынан қалыпты жаңарту.
+
 ## 0.4.42 — 2026-12-23
 
 - Белгіше ауыстыру реті өзгертілді: алдымен Settings Launcher alias қосылады, одан кейін QazTer alias өшіріледі.
