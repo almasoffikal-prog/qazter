@@ -1,8 +1,13 @@
 # QazTer Android
 
-## Нұсқа — 0.4.37
+## Нұсқа — 0.4.38
 
 QazTer Android Home Screen Launcher-ін сақтайды. Терминал Home Screen-дегі қолданушы өзі таңдаған шағын бос аймақта шеңбер салғанда ашылады. Сағат немесе тұрақты виджет қолданылмайды.
+
+### 0.4.38 жаңартуы
+- Accessibility рұқсаты берілгенде QazTer және Settings Launcher батырмалары алдымен бірге жасырылады. Қалыпты жұмыс істейтін телефондарда App Drawer-де QazTer белгішесі мүлде көрінбейді.
+- Егер құрылғының Launcher-і бірнеше тексерістен кейін де QazTer alias-ін көрініп тұр деп хабарласа, QazTer alias өшірулі күйде қалады да, оның орнына тек Android Параметрлерін ашатын Settings батырмасы қосылады.
+- Accessibility рұқсаты өшірілсе, Settings батырмасы жасырылып, QazTer белгішесі қайта қосылады.
 
 ### 0.4.37 жаңартуы
 - WhatsApp Settings пакетінің нақты `com.gamehub.keyboard.api.v2` атауы және APK нұсқасы (`1.89`, `versionCode=89`) каталогта тіркелді. QazTer енді телефондағы орнатылған нұсқаны APK жүктелмей тұрып салыстырады; бірдей/жаңарақ болса 97 МБ файл мүлде жүктелмейді.
@@ -164,8 +169,10 @@ QazTer Android Home Screen Launcher-ін сақтайды. Терминал Home
 
 ### Белгіше көріну ережесі
 - Accessibility рұқсаты толық берілгенге дейін QazTer Launcher белгішесі көрініп тұрады, сондықтан қолданушы қолданбаға қайта кіре алады.
-- Дәл QazTer Accessibility Service қосылғаннан кейін ғана Android Launcher/App Drawer тізімінен QazTer белгішесі жасырылады.
-- Рұқсат өшірілсе, Accessibility Service unbind болғанда белгіше қайта қосылады.
+- Рұқсат берілгеннен кейін алдымен QazTerLauncher және SettingsLauncher екеуі де өшіріледі: қалыпты құрылғыда Launcher/App Drawer ішінде QazTer белгішесі қалмайды.
+- Тек LauncherApps тексеруі QazTerLauncher әлі де көрініп тұрғанын растаған жағдайда SettingsLauncher қосылады; ол QazTer терминалын емес, Android жүйесінің Параметрлерін ашады.
+- Рұқсат өшірілсе, SettingsLauncher өшіріліп, QazTerLauncher қайта қосылады.
+- Home Screen-ге бұрын қолмен бекітілген жеке shortcut-тарды кейбір Launcher өз кэшінде сақтауы мүмкін; бұл App Drawer alias күйінен бөлек жүйелік шектеу.
 
 ### Орнату және баптау
 1. QazTer қолданбасын ашып, Accessibility қызметін қосыңыз.

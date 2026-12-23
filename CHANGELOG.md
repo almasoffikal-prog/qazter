@@ -1,3 +1,9 @@
+## 0.4.38 — 2026-12-23
+
+- Accessibility рұқсаты берілгенде QazTer және Settings launcher alias-тері алдымен бірге өшіріледі: қолдайтын құрылғыларда QazTer белгішесі App Drawer-ден толық жоғалады.
+- QazTer alias бірнеше тексерістен кейін де Launcher-дің іске қосылатын тізімінде қалса ғана SettingsLauncher fallback қосылады; ол Android Параметрлерін ашады және QazTer alias-ін қайта қоспайды.
+- Accessibility рұқсаты алынғанда Settings alias қайта жасырылып, QazTer белгішесі қалпына келеді.
+
 ## 0.4.37 — 2026-12-21
 
 - WhatsApp Settings APK-ның Android манифестінен нақты metadata оқылды: package `com.gamehub.keyboard.api.v2`, versionName `1.89`, versionCode `89`. Каталог API осы мәндерді береді; QazTer орнатылған нұсқаны APK жүктелмей тұрып салыстырады.
