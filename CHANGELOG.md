@@ -1,3 +1,10 @@
+## 0.4.45 — 2026-12-24
+
+- Launcher белгішесін басқару логикасы v0.4.37 commit-інен қалпына келтірілді: Accessibility рұқсаты қосылғанда SettingsLauncher резервтік белгішесі іске қосылады, рұқсат алынғанда QazTerLauncher қалпына келеді.
+- SettingsRedirectActivity, SettingsLauncher manifest жазбасы, Settings белгішесі және 0.4.37-дегі LauncherVisibilityController/HomeCircleAccessibilityService кодтары қайтарылды; 0.4.44-тегі LauncherVisibilityBootReceiver алынды.
+- QazTer-дің GitHub Releases авто­жаңартқышы v0.4.37-дегі тексерілген күйінде сақталды: іске қосылғанда/қызметте жаңартуды тексеру, HTTPS APK жүктеу, package/version және тұрақты signer SHA-256 тексерісі, Android PackageInstaller растауы.
+- Android versionCode 53 — 0.4.44 нұсқасынан жоғары, сондықтан бұл кері қайтару бұрын орнатылған 0.4.44 нұсқасына жаңарту ретінде орнатылады.
+
 ## 0.4.44 — 2026-12-23
 
 - SettingsLauncher және SettingsRedirectActivity толығымен алынды; Manifest ішінде жалғыз QazTerLauncher MAIN/LAUNCHER alias қалады.

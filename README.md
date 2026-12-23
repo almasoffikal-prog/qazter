@@ -1,8 +1,14 @@
 # QazTer Android
 
-## Нұсқа — 0.4.44
+## Нұсқа — 0.4.45
 
 QazTer Android Home Screen Launcher-ін сақтайды. Терминал Home Screen-дегі қолданушы өзі таңдаған шағын бос аймақта шеңбер салғанда ашылады. Сағат немесе тұрақты виджет қолданылмайды.
+
+### 0.4.45 жаңартуы
+- Launcher белгішесін басқару толықтай 0.4.37 нұсқасының логикасына қайтарылды: Accessibility қосылғанда QazTer белгішесінің орнына Settings белгішесі көрсетіледі; рұқсат сөнгенде QazTer белгішесі қалпына келеді.
+- SettingsLauncher, SettingsRedirectActivity және Launcher белгішесінің резервтік тексеру логикасы қайта қосылды. 0.4.44-тегі LauncherVisibilityBootReceiver алынды.
+- GitHub Releases арқылы авто­жаңарту сақталды: жаңа релиз іске қосылғанда тексеріледі, APK HTTPS арқылы жүктеліп, package/version және тұрақты SHA-256 қолтаңбасы тексеріледі; орнату Android жүйесінің растауымен орындалады.
+- Android versionCode 53: 0.4.44 (52) және одан бұрынғы нұсқалардан қалыпты жаңарту.
 
 ### 0.4.44 жаңартуы
 - SettingsLauncher және SettingsRedirectActivity толық алынды: QazTer-де жалғыз QazTerLauncher MAIN/LAUNCHER компоненті қалады.

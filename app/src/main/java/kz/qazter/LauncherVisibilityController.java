@@ -2,33 +2,38 @@ package kz.qazter;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.LauncherActivityInfo;
+import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.Build;
+import android.os.Process;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Log;
 
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Controls the single QazTer launcher alias directly through Android PackageManager.
+ * Controls exactly one visible Android Launcher entry at a time.
  *
- * Accessibility enabled  -> disable QazTerLauncher.
- * Accessibility disabled -> enable QazTerLauncher.
- *
- * No Settings alias, LauncherApps query, external launcher helper, or UI probing
- * is used. getComponentEnabledSetting() verifies the PackageManager state only.
+ * Without the complete QazTer Accessibility permission, QazTerLauncher is
+ * enabled and SettingsLauncher is disabled. When permission is fully granted,
+ * the two aliases are swapped: QazTerLauncher is disabled and SettingsLauncher
+ * is enabled. The terminal's MainActivity and its HTML assets are not changed.
  */
 public final class LauncherVisibilityController {
     private static final String TAG = "QazTerLauncherVisibility";
-    private static final String LAUNCHER_ALIAS = "kz.qazter.QazTerLauncher";
+    private static final String QAZTER_LAUNCHER_ALIAS = "kz.qazter.QazTerLauncher";
+    private static final String SETTINGS_LAUNCHER_ALIAS = "kz.qazter.SettingsLauncher";
 
-    private static final Object STATE_LOCK = new Object();
     private static final ExecutorService EXECUTOR =
             Executors.newSingleThreadExecutor(r -> {
-                Thread thread = new Thread(r, "QazTerPackageManager");
+                Thread thread = new Thread(r, "QazTerLauncherVisibility");
                 thread.setDaemon(true);
                 return thread;
             });
@@ -68,7 +73,7 @@ public final class LauncherVisibilityController {
         return false;
     }
 
-    /** Queue a state reconciliation without blocking UI or Accessibility callbacks. */
+    /** Apply component changes off the main thread to avoid blocking Settings/Launcher. */
     public static void syncAsync(Context context) {
         final Context appContext = context.getApplicationContext();
         if (!IN_PROGRESS.compareAndSet(false, true)) {
@@ -80,7 +85,7 @@ public final class LauncherVisibilityController {
             try {
                 do {
                     RUN_AGAIN.set(false);
-                    syncNow(appContext);
+                    synchronizeNow(appContext);
                 } while (RUN_AGAIN.getAndSet(false));
             } finally {
                 IN_PROGRESS.set(false);
@@ -89,68 +94,137 @@ public final class LauncherVisibilityController {
         });
     }
 
-    /**
-     * Synchronously reconcile the launcher alias. Used when Accessibility
-     * unbinds and from system lifecycle broadcasts so a revoked permission
-     * restores the icon even when MainActivity is not open.
-     */
-    public static boolean syncNow(Context context) {
-        synchronized (STATE_LOCK) {
-            Context appContext = context.getApplicationContext();
-            boolean permissionGranted =
-                    isAccessibilityPermissionGranted(appContext);
-            ComponentName launcher =
-                    new ComponentName(appContext, LAUNCHER_ALIAS);
-            PackageManager manager = appContext.getPackageManager();
+    private static void synchronizeNow(Context context) {
+        final boolean permissionGranted =
+                isAccessibilityPermissionGranted(context);
 
-            int desiredState = permissionGranted
-                    ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                    : PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+        final int qazterDesiredState = permissionGranted
+                ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                : PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+        final int settingsDesiredState = permissionGranted
+                ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
 
+        final ComponentName qazterAlias =
+                new ComponentName(context, QAZTER_LAUNCHER_ALIAS);
+        final ComponentName settingsAlias =
+                new ComponentName(context, SETTINGS_LAUNCHER_ALIAS);
+        final PackageManager manager = context.getPackageManager();
+
+        int flags = PackageManager.DONT_KILL_APP;
+        if (Build.VERSION.SDK_INT >= 30) {
+            flags |= PackageManager.SYNCHRONOUS;
+        }
+
+        int qazterState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
+        int settingsState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
+        boolean qazterListed = false;
+        boolean settingsListed = false;
+
+        for (int attempt = 0; attempt < 4; attempt++) {
             try {
-                int currentState = manager.getComponentEnabledSetting(launcher);
-                if (currentState != desiredState) {
-                    int flags = PackageManager.DONT_KILL_APP;
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        flags |= PackageManager.SYNCHRONOUS;
-                    }
-
-                    try {
-                        manager.setComponentEnabledSetting(
-                                launcher, desiredState, flags);
-                    } catch (IllegalArgumentException unsupportedFlagCombination) {
-                        manager.setComponentEnabledSetting(
-                                launcher, desiredState, PackageManager.DONT_KILL_APP);
-                    }
+                // Disable the old entry before enabling its replacement, so
+                // the app drawer does not intentionally expose two QazTer rows.
+                if (permissionGranted) {
+                    applyComponentState(manager, qazterAlias, qazterDesiredState, flags);
+                    applyComponentState(manager, settingsAlias, settingsDesiredState, flags);
+                } else {
+                    applyComponentState(manager, settingsAlias, settingsDesiredState, flags);
+                    applyComponentState(manager, qazterAlias, qazterDesiredState, flags);
                 }
 
-                int appliedState = manager.getComponentEnabledSetting(launcher);
-                boolean applied = appliedState == desiredState;
-                Log.i(TAG, "PackageManager launcher state"
-                        + ": accessibilityGranted=" + permissionGranted
-                        + ", desired=" + stateName(desiredState)
-                        + ", actual=" + stateName(appliedState)
-                        + ", verified=" + applied);
-                return applied;
+                qazterState = manager.getComponentEnabledSetting(qazterAlias);
+                settingsState = manager.getComponentEnabledSetting(settingsAlias);
+                qazterListed = isLauncherAliasListed(context, qazterAlias);
+                settingsListed = isLauncherAliasListed(context, settingsAlias);
+
+                boolean stateMatches =
+                        qazterState == qazterDesiredState
+                                && settingsState == settingsDesiredState;
+                boolean listMatches =
+                        qazterListed == !permissionGranted
+                                && settingsListed == permissionGranted;
+                if (stateMatches && listMatches) break;
+
+                if (attempt < 3) Thread.sleep(180L);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
             } catch (RuntimeException exception) {
-                Log.e(TAG, "PackageManager could not update QazTerLauncher", exception);
-                return false;
+                Log.e(TAG, "Could not swap QazTer/Settings Launcher aliases", exception);
+                break;
             }
+        }
+
+        boolean stateMatches =
+                qazterState == qazterDesiredState
+                        && settingsState == settingsDesiredState;
+        boolean listMatches =
+                qazterListed == !permissionGranted
+                        && settingsListed == permissionGranted;
+
+        if (!stateMatches || !listMatches) {
+            Log.w(TAG,
+                    "Launcher alias swap mismatch: accessibilityGranted="
+                            + permissionGranted
+                            + ", qazterState=" + qazterState
+                            + ", settingsState=" + settingsState
+                            + ", qazterListed=" + qazterListed
+                            + ", settingsListed=" + settingsListed);
+        } else {
+            Log.i(TAG,
+                    "Launcher alias swap complete: accessibilityGranted="
+                            + permissionGranted
+                            + ", visibleEntry="
+                            + (permissionGranted ? "Settings" : "QazTer"));
         }
     }
 
-    private static String stateName(int state) {
-        switch (state) {
-            case PackageManager.COMPONENT_ENABLED_STATE_ENABLED:
-                return "ENABLED";
-            case PackageManager.COMPONENT_ENABLED_STATE_DISABLED:
-                return "DISABLED";
-            case PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER:
-                return "DISABLED_USER";
-            case PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED:
-                return "DISABLED_UNTIL_USED";
-            default:
-                return "DEFAULT";
+    private static void applyComponentState(
+            PackageManager manager,
+            ComponentName component,
+            int desiredState,
+            int flags) {
+        if (manager.getComponentEnabledSetting(component) == desiredState) return;
+        try {
+            manager.setComponentEnabledSetting(component, desiredState, flags);
+        } catch (IllegalArgumentException unsupportedFlagCombination) {
+            // OEM fallback: retry without SYNCHRONOUS if the flag pair is rejected.
+            manager.setComponentEnabledSetting(
+                    component, desiredState, PackageManager.DONT_KILL_APP);
         }
+    }
+
+    /** Confirm the component is actually visible as a Launcher activity. */
+    private static boolean isLauncherAliasListed(
+            Context context, ComponentName expectedAlias) {
+        LauncherApps launcherApps =
+                (LauncherApps) context.getSystemService(Context.LAUNCHER_APPS_SERVICE);
+        if (launcherApps != null) {
+            try {
+                List<LauncherActivityInfo> activities =
+                        launcherApps.getActivityList(
+                                context.getPackageName(), Process.myUserHandle());
+                for (LauncherActivityInfo activity : activities) {
+                    if (expectedAlias.equals(activity.getComponentName())) return true;
+                }
+                return false;
+            } catch (RuntimeException exception) {
+                Log.w(TAG, "LauncherApps query failed; using PackageManager fallback", exception);
+            }
+        }
+
+        Intent launcherIntent = new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setPackage(context.getPackageName());
+        List<ResolveInfo> results = context.getPackageManager()
+                .queryIntentActivities(launcherIntent, 0);
+        for (ResolveInfo result : results) {
+            if (result.activityInfo != null
+                    && expectedAlias.getClassName().equals(result.activityInfo.name)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
