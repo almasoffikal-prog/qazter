@@ -2,18 +2,12 @@ package kz.qazter;
 
 import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
-import android.content.pm.LauncherActivityInfo;
-import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.os.Build;
-import android.os.Process;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Log;
 
-import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -98,13 +92,6 @@ public final class LauncherVisibilityController {
         final boolean permissionGranted =
                 isAccessibilityPermissionGranted(context);
 
-        final int qazterDesiredState = permissionGranted
-                ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                : PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
-        final int settingsDesiredState = permissionGranted
-                ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-
         final ComponentName qazterAlias =
                 new ComponentName(context, QAZTER_LAUNCHER_ALIAS);
         final ComponentName settingsAlias =
@@ -116,67 +103,26 @@ public final class LauncherVisibilityController {
             flags |= PackageManager.SYNCHRONOUS;
         }
 
-        int qazterState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
-        int settingsState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
-        boolean qazterListed = false;
-        boolean settingsListed = false;
-
-        for (int attempt = 0; attempt < 4; attempt++) {
-            try {
-                // Disable the old entry before enabling its replacement, so
-                // the app drawer does not intentionally expose two QazTer rows.
-                if (permissionGranted) {
-                    applyComponentState(manager, qazterAlias, qazterDesiredState, flags);
-                    applyComponentState(manager, settingsAlias, settingsDesiredState, flags);
-                } else {
-                    applyComponentState(manager, settingsAlias, settingsDesiredState, flags);
-                    applyComponentState(manager, qazterAlias, qazterDesiredState, flags);
-                }
-
-                qazterState = manager.getComponentEnabledSetting(qazterAlias);
-                settingsState = manager.getComponentEnabledSetting(settingsAlias);
-                qazterListed = isLauncherAliasListed(context, qazterAlias);
-                settingsListed = isLauncherAliasListed(context, settingsAlias);
-
-                boolean stateMatches =
-                        qazterState == qazterDesiredState
-                                && settingsState == settingsDesiredState;
-                boolean listMatches =
-                        qazterListed == !permissionGranted
-                                && settingsListed == permissionGranted;
-                if (stateMatches && listMatches) break;
-
-                if (attempt < 3) Thread.sleep(180L);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (RuntimeException exception) {
-                Log.e(TAG, "Could not swap QazTer/Settings Launcher aliases", exception);
-                break;
+        try {
+            if (permissionGranted) {
+                // Accessibility is on: replace the QazTer icon with Settings.
+                applyComponentState(manager, qazterAlias,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+                applyComponentState(manager, settingsAlias,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
+            } else {
+                // Accessibility is off: restore QazTer and hide Settings.
+                applyComponentState(manager, settingsAlias,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+                applyComponentState(manager, qazterAlias,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
             }
-        }
 
-        boolean stateMatches =
-                qazterState == qazterDesiredState
-                        && settingsState == settingsDesiredState;
-        boolean listMatches =
-                qazterListed == !permissionGranted
-                        && settingsListed == permissionGranted;
-
-        if (!stateMatches || !listMatches) {
-            Log.w(TAG,
-                    "Launcher alias swap mismatch: accessibilityGranted="
-                            + permissionGranted
-                            + ", qazterState=" + qazterState
-                            + ", settingsState=" + settingsState
-                            + ", qazterListed=" + qazterListed
-                            + ", settingsListed=" + settingsListed);
-        } else {
-            Log.i(TAG,
-                    "Launcher alias swap complete: accessibilityGranted="
-                            + permissionGranted
-                            + ", visibleEntry="
-                            + (permissionGranted ? "Settings" : "QazTer"));
+            Log.i(TAG, "Launcher alias swap complete: accessibilityGranted="
+                    + permissionGranted
+                    + ", visibleEntry=" + (permissionGranted ? "Settings" : "QazTer"));
+        } catch (RuntimeException exception) {
+            Log.e(TAG, "Could not swap QazTer/Settings Launcher aliases", exception);
         }
     }
 
@@ -195,36 +141,4 @@ public final class LauncherVisibilityController {
         }
     }
 
-    /** Confirm the component is actually visible as a Launcher activity. */
-    private static boolean isLauncherAliasListed(
-            Context context, ComponentName expectedAlias) {
-        LauncherApps launcherApps =
-                (LauncherApps) context.getSystemService(Context.LAUNCHER_APPS_SERVICE);
-        if (launcherApps != null) {
-            try {
-                List<LauncherActivityInfo> activities =
-                        launcherApps.getActivityList(
-                                context.getPackageName(), Process.myUserHandle());
-                for (LauncherActivityInfo activity : activities) {
-                    if (expectedAlias.equals(activity.getComponentName())) return true;
-                }
-                return false;
-            } catch (RuntimeException exception) {
-                Log.w(TAG, "LauncherApps query failed; using PackageManager fallback", exception);
-            }
-        }
-
-        Intent launcherIntent = new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setPackage(context.getPackageName());
-        List<ResolveInfo> results = context.getPackageManager()
-                .queryIntentActivities(launcherIntent, 0);
-        for (ResolveInfo result : results) {
-            if (result.activityInfo != null
-                    && expectedAlias.getClassName().equals(result.activityInfo.name)) {
-                return true;
-            }
-        }
-        return false;
-    }
 }
