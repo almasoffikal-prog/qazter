@@ -1,3 +1,10 @@
+## 0.4.58 — 2026-12-24
+
+- The `ron` overlay now displays only one large number: Ronaldo's confirmed career-goal total. The crest, player name, labels, match details, video/photo player and controls are not shown.
+- The number animates from the previous count to the new count only when a newly confirmed goal increases the total. A manual `ron` request shows the exact current total without pretending a new goal was scored.
+- The count remains visible for about 3.2 seconds and closes automatically. Its animation and remaining display time pause while the phone is locked and resume after unlock.
+- Android versionCode 66: normal update from 0.4.57 (65).
+
 ## 0.4.57 — 2026-12-24
 
 - Reduced portrait black masks from 10.5%/21% to 7.5%/7.5% of screen height so the visible video area is less cropped. The YouTube player still fills the full screen behind the masks.
