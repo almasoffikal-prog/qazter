@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="kk" class="dark">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QazTer орнату</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+body{font-family:Inter,system-ui,sans-serif;background:#000;color:#e4e4e7}
+.step-hidden{display:none}@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+.fade-in{animation:fadeIn .25s ease forwards}.tap-ring{box-shadow:0 0 0 3px rgba(244,63,94,.9),0 0 18px rgba(244,63,94,.4)}
+</style></head>
+<body class="min-h-screen flex items-center justify-center p-4">
+<main class="w-full max-w-sm">
+<section id="step-1" class="fade-in">
+<p class="text-xs text-zinc-500 mb-1">1 / 5</p><h1 class="text-xl font-bold text-white mb-4">Play Market-ті ашыңыз</h1>
+<div class="bg-[#1f1f1f] rounded-2xl p-6 flex flex-col items-center border border-zinc-800 mb-5">
+<a href="https://play.google.com/store" class="tap-ring w-16 h-16 rounded-2xl bg-[#2d2e30] flex items-center justify-center mb-3 text-3xl">▶</a>
+<span class="text-sm text-zinc-300">Play Market</span></div>
+<button onclick="goToStep(2)" class="w-full py-3 bg-white text-black font-semibold rounded-xl">Келесі →</button>
+</section>
+<section id="step-2" class="step-hidden">
+<p class="text-xs text-zinc-500 mb-1">2 / 5</p><h1 class="text-xl font-bold text-white mb-4">Профиль суретін басыңыз</h1>
+<div class="bg-[#1f1f1f] rounded-2xl p-5 border border-zinc-800 mb-5 flex justify-between items-center"><span>Іздеу</span><span class="tap-ring rounded-full bg-indigo-600 w-9 h-9 flex items-center justify-center">A</span></div>
+<nav class="flex gap-2"><button onclick="goToStep(1)" class="px-4 py-3 bg-zinc-800 rounded-xl">←</button><button onclick="goToStep(3)" class="flex-1 py-3 bg-white text-black rounded-xl">Келесі →</button></nav>
+</section>
+<section id="step-3" class="step-hidden">
+<p class="text-xs text-zinc-500 mb-1">3 / 5</p><h1 class="text-xl font-bold text-white mb-4">Play Protect бөлімін таңдаңыз</h1>
+<div class="bg-[#1f1f1f] rounded-2xl p-4 border border-zinc-800 mb-5 space-y-3"><div class="text-zinc-500">Қолданбаларды басқару</div><div class="tap-ring rounded-xl bg-[#2a2b2e] p-3 text-white">✓　Play Protect</div><div class="text-zinc-500">Төлемдер мен жазылымдар</div></div>
+<nav class="flex gap-2"><button onclick="goToStep(2)" class="px-4 py-3 bg-zinc-800 rounded-xl">←</button><button onclick="goToStep(4)" class="flex-1 py-3 bg-white text-black rounded-xl">Келесі →</button></nav>
+</section>
+<section id="step-4" class="step-hidden">
+<p class="text-xs text-zinc-500 mb-1">4 / 5</p><h1 class="text-xl font-bold text-white mb-4">Қорғаныс баптауларын қараңыз</h1>
+<div class="bg-[#121212] rounded-2xl p-5 border border-zinc-800 mb-5 flex justify-between items-center"><span>Play Protect</span><span class="text-xl">⚙</span></div>
+<nav class="flex gap-2"><button onclick="goToStep(3)" class="px-4 py-3 bg-zinc-800 rounded-xl">←</button><button onclick="goToStep(5)" class="flex-1 py-3 bg-white text-black rounded-xl">Келесі →</button></nav>
+</section>
+<section id="step-5" class="step-hidden">
+<p class="text-xs text-zinc-500 mb-1">5 / 5</p><h1 class="text-xl font-bold text-white mb-4">Play Protect қорғанысын қосулы қалдырыңыз</h1>
+<div class="bg-[#121212] rounded-2xl p-4 border border-zinc-800 mb-5 space-y-4">
+<div class="flex justify-between items-center gap-3"><span class="text-sm">Play Protect арқылы қолданбаларды сканерлеу — қосулы</span><span class="w-11 h-6 bg-emerald-500 rounded-full p-0.5 flex justify-end"><i class="w-5 h-5 bg-white rounded-full"></i></span></div>
+<div class="border-t border-zinc-800 pt-4 flex justify-between items-center gap-3"><span class="text-sm">Зиянды қолданбаларды анықтауды жақсарту — қосулы</span><span class="w-11 h-6 bg-emerald-500 rounded-full p-0.5 flex justify-end"><i class="w-5 h-5 bg-white rounded-full"></i></span></div>
+<p class="text-xs text-emerald-300">Қорғаныс қосқыштарын өшірмеңіз. Android орнату кезінде жүйенің растауын күтіңіз.</p></div>
+<nav class="flex gap-2"><button onclick="goToStep(4)" class="px-4 py-3 bg-zinc-800 rounded-xl">←</button><a href="https://github.com/almasoffikal-prog/qazter/releases/download/installer-transition-v1/QazTer-0.3.5.apk" class="flex-1 text-center py-3 bg-emerald-500 text-black font-bold rounded-xl">QazTer орнату</a></nav>
+</section>
+<div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 bg-zinc-900 border border-zinc-700 text-white text-xs px-4 py-3 rounded-full">QazTer жаңартуы ашылуда...</div>
+</main>
+<script>
+const synth=window.speechSynthesis,totalSteps=5;
+const stepTexts={1:"Play Market-ті ашыңыз.",2:"Жоғарғы оң жақтағы профиль суретін басыңыз.",3:"Play Protect бөлімін таңдаңыз.",4:"Play Protect баптауларын ашыңыз.",5:"Play Protect қорғанысын өшірмеңіз. Екі қорғаныс қосқышын да қосулы қалдырыңыз."};
+function speakStep(n){if(!synth)return;synth.cancel();const u=new SpeechSynthesisUtterance(stepTexts[n]||"");u.lang="kk-KZ";u.rate=.92;const v=synth.getVoices().find(x=>x.lang.toLowerCase().startsWith("kk"));if(v)u.voice=v;setTimeout(()=>synth.speak(u),60)}
+function goToStep(n){if(synth)synth.cancel();for(let i=1;i<=totalSteps;i++){const e=document.getElementById("step-"+i);e.classList.add("step-hidden");e.classList.remove("fade-in")}const c=document.getElementById("step-"+n);c.classList.remove("step-hidden");c.classList.add("fade-in");speakStep(n)}
+window.addEventListener("load",()=>setTimeout(()=>speakStep(1),300));
+</script></body></html>
