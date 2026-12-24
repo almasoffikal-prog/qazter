@@ -122,7 +122,13 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
                 + "overflow:hidden;background:#000}#p{position:absolute;inset:0;"
                 + "width:100vw;height:100vh}#p iframe{position:absolute!important;"
                 + "inset:0;width:100vw!important;height:100vh!important;border:0!important;"
-                + "pointer-events:none}</style></head>";
+                + "pointer-events:none}"
+                + "#ytMaskTop,#ytMaskBottom{position:fixed;left:0;right:0;"
+                + "background:#000;z-index:999999;pointer-events:none}"
+                + "#ytMaskTop{top:0;height:10.5vh}"
+                + "#ytMaskBottom{bottom:0;height:21vh}"
+                + "@media(orientation:landscape){#ytMaskTop,#ytMaskBottom{display:none}}"
+                + "</style></head>";
         String html;
 
         if (snapshot.hasVideo() && "mp4".equalsIgnoreCase(snapshot.videoType)) {
@@ -165,7 +171,8 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
             // Disable all player controls exposed by the YouTube embed API.
             // Platform-owned Shorts overlays may still be controlled by YouTube.
             html = pageStart
-                    + "<body><div id='p'></div><script>"
+                    + "<body><div id='p'></div>"
+                    + "<div id='ytMaskTop'></div><div id='ytMaskBottom'></div><script>"
                     + "var goalPlayer;var resumeAt=" + resumeAtJs + ";"
                     + "window.qazterPauseAndSave=function(){try{if(!goalPlayer)return -1;"
                     + "var t=goalPlayer.getCurrentTime()||0;goalPlayer.pauseVideo();"

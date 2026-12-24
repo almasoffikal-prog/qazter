@@ -1,3 +1,11 @@
+## 0.4.56 — 2026-12-24
+
+- Added portrait-only black overlay masks above the YouTube player to cover the top title/channel strip and the bottom Shorts/Share strip seen in the submitted device screenshot.
+- Mask dimensions are proportional to the screen: 10.5vh at the top and 21vh at the bottom, with the video area in the middle left visible. Masks are disabled in landscape orientation.
+- YouTube IFrame player remains enabled so the goal clip continues to play; the app does not claim to remove YouTube's own UI inside the iframe, it covers the visible top/bottom regions at the app layer.
+- Direct MP4 playback is still preferred; goal count animation, manual ron queue and lock/unlock playback persistence remain unchanged.
+- Android versionCode 64: normal update from 0.4.55 (63).
+
 ## 0.4.55 — 2026-12-24
 
 - Restored YouTube embed playback as a fallback because the automatic video search stores official YouTube embed URLs unless a direct MP4 has been uploaded to R2. This fixes the previous version showing only the goal count when no MP4/photo was available.
