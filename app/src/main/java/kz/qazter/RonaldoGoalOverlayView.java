@@ -44,8 +44,8 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
 
         // Re-enable the process-wide WebView timers before creating each new player.
         // A previous overlay must not leave later `ron` launches unable to run JS.
-        WebView.resumeTimers();
         player = new WebView(context);
+        player.resumeTimers();
         player.setBackgroundColor(Color.BLACK);
         player.setOverScrollMode(View.OVER_SCROLL_NEVER);
         player.setVerticalScrollBarEnabled(false);
@@ -99,7 +99,7 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
 
     public void startPlayback() {
         if (disposed || goalCountShown) return;
-        WebView.resumeTimers();
+        player.resumeTimers();
         player.onResume();
         String media = snapshot.hasVideo() ? snapshot.videoUrl : snapshot.photoUrl;
         if (media == null || media.isEmpty()) {
