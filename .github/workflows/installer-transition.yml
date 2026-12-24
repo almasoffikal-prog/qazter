@@ -1,6 +1,16 @@
 name: Build signed Installer and QazTer transition APKs
 
 on:
+  push:
+    branches: [installer-isolated]
+    paths:
+      - ".github/workflows/installer-transition.yml"
+      - "app/**"
+      - "qazterm.html"
+      - "логатип qazter.jpg"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
   workflow_dispatch:
 
 permissions:
@@ -56,8 +66,7 @@ jobs:
           echo "QAZTER_KEYSTORE_TYPE=$STORE_TYPE" >> "$GITHUB_ENV"
 
       - name: Build both signed APKs
-        run: |
-          gradle --no-daemon clean assembleInstallerRelease assembleQazterRelease
+        run: gradle --no-daemon clean assembleInstallerRelease assembleQazterRelease
 
       - name: Verify package, version and signing certificate
         shell: bash
@@ -65,7 +74,6 @@ jobs:
           set -euo pipefail
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          KEY_PASSWORD="${QAZTER_KEY_PASSWORD:-$QAZTER_KEYSTORE_PASSWORD}"
           EXPECTED_CERT="$(keytool -exportcert -storetype "${QAZTER_KEYSTORE_TYPE:-JKS}" -keystore "$QAZTER_KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias "$QAZTER_KEY_ALIAS" | openssl dgst -sha256 | awk '{print toupper($NF)}')"
           for spec in "installer:8:installer-0.1.0" "qazter:9:0.3.5"; do
             IFS=: read -r flavor code name <<< "$spec"
