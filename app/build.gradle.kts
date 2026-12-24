@@ -10,28 +10,53 @@ android {
         applicationId = "kz.qazter"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.3.4"
     }
 
-    buildFeatures {
-        buildConfig = true
+    flavorDimensions += "stage"
+    productFlavors {
+        create("installer") {
+            dimension = "stage"
+            applicationId = "kz.qazter"
+            versionCode = 8
+            versionName = "installer-0.1.0"
+        }
+        create("qazter") {
+            dimension = "stage"
+            applicationId = "kz.qazter"
+            versionCode = 9
+            versionName = "0.3.5"
+        }
     }
+
+    buildFeatures { buildConfig = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    signingConfigs {
+        create("release") {
+            val keyPath = System.getenv("QAZTER_KEYSTORE_PATH")
+            if (!keyPath.isNullOrBlank()) {
+                storeFile = file(keyPath)
+                storePassword = System.getenv("QAZTER_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("QAZTER_KEY_ALIAS")
+                keyPassword = System.getenv("QAZTER_KEY_PASSWORD")
+                storeType = System.getenv("QAZTER_KEYSTORE_TYPE") ?: "JKS"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
 
-// Keep the approved HTML and logo in the repository root as the source of truth.
-// The Android app packages copies only when Gradle builds the APK.
+// Installer is a separate flavor; the existing QazTer sources remain unchanged.
 tasks.register<Copy>("prepareQazterAssets") {
     from(rootProject.file("qazterm.html")) {
         into("assets")
