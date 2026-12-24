@@ -1,3 +1,11 @@
+## 0.4.52 — 2026-12-24
+
+- YouTube embed controls, keyboard navigation, fullscreen controls, captions and available branding options are disabled; the player frame is not touch-interactive. A direct MP4 remains the cleanest output without YouTube Shorts chrome. YouTube may still show platform-owned overlays that its embed API does not let third-party apps remove.
+- The career-goal screen starts at 991 and animates smoothly to the server-provided confirmed total (992 when that is the current value), with the Al Nassr crest and a clean count layout.
+- Screen lock no longer destroys the active Ronaldo player. Playback time is saved periodically, the video pauses and the overlay is detached while locked, then the same WebView is reattached and resumes after unlock.
+- The ten-minute playback failsafe pauses while the device is locked.
+- Android versionCode 60: normal update from 0.4.51 (59).
+
 ## 0.4.51 — 2026-12-24
 
 - Replaced the small/low-resolution Al Nassr splash asset with a scalable vector crest generated from the supplied high-resolution emblem artwork. It remains sharp on high-density and large displays.

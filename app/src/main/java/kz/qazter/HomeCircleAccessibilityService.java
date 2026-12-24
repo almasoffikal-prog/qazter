@@ -127,7 +127,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 setHomeForeground(false);
                 stopRonaldoLiveTracking();
                 hideOverlay();
-                hideRonaldoOverlay();
+                pauseRonaldoOverlayForScreenLock();
                 return;
             }
 
@@ -135,6 +135,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                     || Intent.ACTION_USER_PRESENT.equals(action)) {
                 scheduleHomeForegroundRecovery();
                 startRonaldoLiveTracking();
+                if (Intent.ACTION_USER_PRESENT.equals(action)) {
+                    restoreRonaldoOverlayAfterUnlock();
+                }
             }
         }
     };
@@ -168,6 +171,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private String shownUpdateState;
     // Independent cross-app Ronaldo player; it must not follow Home-only overlay state.
     private RonaldoGoalOverlayView ronaldoOverlayView;
+    private WindowManager.LayoutParams ronaldoOverlayParams;
+    private boolean ronaldoOverlayDetachedForLock;
+    private boolean ronaldoOverlaySuspendingForLock;
+    private boolean ronaldoOverlayResumePending;
+    private Runnable ronaldoOverlayFailsafe;
+    private long ronaldoOverlayFailsafeDeadlineElapsed;
+    private long ronaldoOverlayFailsafeRemainingMs;
     private long lastRonaldoSearchTime;
     private boolean serviceDestroyed;
     private boolean accessibilityServiceActive;
@@ -621,28 +631,106 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         params.setTitle("QazTer Ronaldo full-screen goal player");
 
         try {
+            ronaldoOverlayParams = params;
             windowManager.addView(view, params);
             ronaldoOverlayView = view;
             view.startPlayback();
 
-            // Video ended callbacks show the count. This timer is only a failsafe
-            // for a stream that never sends an ENDED event.
+            // Lock time is excluded from the playback timeout.
             long dismissAfter = snapshot.hasVideo() ? 600000L : 10000L;
-            mainHandler.postDelayed(() -> {
-                if (ronaldoOverlayView == view) {
-                    if (snapshot.hasVideo()) view.showGoalCount();
-                    else hideRonaldoOverlay();
-                }
-            }, dismissAfter);
+            scheduleRonaldoOverlayFailsafe(view, dismissAfter);
         } catch (RuntimeException ignored) {
             ronaldoOverlayView = null;
+            ronaldoOverlayParams = null;
+            ronaldoOverlayDetachedForLock = false;
             view.dispose();
+        }
+    }
+
+    private void scheduleRonaldoOverlayFailsafe(
+            RonaldoGoalOverlayView view, long delayMs) {
+        if (ronaldoOverlayFailsafe != null) {
+            mainHandler.removeCallbacks(ronaldoOverlayFailsafe);
+        }
+        ronaldoOverlayFailsafeRemainingMs = Math.max(1000L, delayMs);
+        ronaldoOverlayFailsafeDeadlineElapsed =
+                SystemClock.elapsedRealtime() + ronaldoOverlayFailsafeRemainingMs;
+        ronaldoOverlayFailsafe = () -> {
+            ronaldoOverlayFailsafe = null;
+            if (ronaldoOverlayView == view) {
+                if (view.hasVideoForService()) view.showGoalCount();
+                else hideRonaldoOverlay();
+            }
+        };
+        mainHandler.postDelayed(ronaldoOverlayFailsafe, ronaldoOverlayFailsafeRemainingMs);
+    }
+
+    private void pauseRonaldoOverlayFailsafeForLock() {
+        if (ronaldoOverlayFailsafe == null) return;
+        ronaldoOverlayFailsafeRemainingMs = Math.max(1000L,
+                ronaldoOverlayFailsafeDeadlineElapsed - SystemClock.elapsedRealtime());
+        mainHandler.removeCallbacks(ronaldoOverlayFailsafe);
+        ronaldoOverlayFailsafe = null;
+    }
+
+    private void pauseRonaldoOverlayForScreenLock() {
+        RonaldoGoalOverlayView view = ronaldoOverlayView;
+        if (view == null || ronaldoOverlayDetachedForLock
+                || ronaldoOverlaySuspendingForLock) return;
+
+        pauseRonaldoOverlayFailsafeForLock();
+        ronaldoOverlayDetachedForLock = true;
+        ronaldoOverlaySuspendingForLock = true;
+        view.pauseForScreenLock(() -> {
+            if (ronaldoOverlayView != view) return;
+            if (windowManager != null) {
+                try {
+                    windowManager.removeView(view);
+                } catch (RuntimeException ignored) {
+                    // Android may already have detached the accessibility overlay.
+                }
+            }
+            ronaldoOverlaySuspendingForLock = false;
+            if (ronaldoOverlayResumePending) {
+                ronaldoOverlayResumePending = false;
+                restoreRonaldoOverlayAfterUnlock();
+            }
+        });
+    }
+
+    private void restoreRonaldoOverlayAfterUnlock() {
+        RonaldoGoalOverlayView view = ronaldoOverlayView;
+        if (view == null || !ronaldoOverlayDetachedForLock
+                || windowManager == null || ronaldoOverlayParams == null) return;
+        if (ronaldoOverlaySuspendingForLock) {
+            ronaldoOverlayResumePending = true;
+            return;
+        }
+        try {
+            windowManager.addView(view, ronaldoOverlayParams);
+            ronaldoOverlayDetachedForLock = false;
+            ronaldoOverlayResumePending = false;
+            view.resumeAfterScreenUnlock();
+            if (ronaldoOverlayFailsafeRemainingMs > 0L) {
+                scheduleRonaldoOverlayFailsafe(view, ronaldoOverlayFailsafeRemainingMs);
+            }
+        } catch (RuntimeException ignored) {
+            hideRonaldoOverlay();
         }
     }
 
     private void hideRonaldoOverlay() {
         RonaldoGoalOverlayView view = ronaldoOverlayView;
         ronaldoOverlayView = null;
+        if (ronaldoOverlayFailsafe != null) {
+            mainHandler.removeCallbacks(ronaldoOverlayFailsafe);
+            ronaldoOverlayFailsafe = null;
+        }
+        ronaldoOverlayParams = null;
+        ronaldoOverlayDetachedForLock = false;
+        ronaldoOverlaySuspendingForLock = false;
+        ronaldoOverlayResumePending = false;
+        ronaldoOverlayFailsafeRemainingMs = 0L;
         if (view == null) return;
 
         if (windowManager != null) {
