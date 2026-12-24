@@ -1,3 +1,10 @@
+## 0.4.64 — 2026-12-24
+
+- Redesigned the Ronaldo result overlay toward the iPhone Clock aesthetic: near-black background, compact system-font digits, and a subtle center selection lane.
+- Reduced crest, title, label and spacing so the counter is the visual focus.
+- Preserved the 991 → 992 final-digit wheel, ten-second display, no media playback, cross-app overlay and five-second polling.
+- Android versionCode 72: normal update from 0.4.63 (71).
+
 ## 0.4.63 — 2026-12-24
 
 - Rebuilt the counter layout with equal-width 58 dp digit cells so the digits stay compact and evenly aligned.
