@@ -1,3 +1,12 @@
+## 0.4.49 — 2026-12-24
+
+- Ronaldo video overlay now covers the full display in immersive mode instead of a small top-of-screen window.
+- YouTube player controls, keyboard controls and fullscreen/quality menus are hidden; screen taps are consumed while the goal clip plays.
+- Video keeps its source aspect ratio to avoid cropping. The player requests HD quality where available, but YouTube, the uploaded source and network determine the actual quality.
+- When YouTube or MP4 playback ends, the current confirmed career-goal count appears briefly, then the overlay closes automatically.
+- A ten-minute failsafe handles streams that never send an ended event. Photo fallback remains supported and closes after 10 seconds.
+- Android versionCode 57: normal update from 0.4.48 (56).
+
 ## 0.4.48 — 2026-12-24
 
 - Ronaldo overlay интерфейсі медиаға ғана арналған қара түсті ықшам көрініске ауыстырылды: артық мәтін, есептегіш және жабу батырмасы көрсетілмейді.

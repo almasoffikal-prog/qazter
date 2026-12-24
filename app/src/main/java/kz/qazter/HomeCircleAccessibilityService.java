@@ -595,38 +595,44 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 || serviceDestroyed || !accessibilityServiceActive) return;
 
         hideRonaldoOverlay();
-
         android.util.DisplayMetrics metrics = getRealScreenMetrics();
-        int width = Math.min(dp(390), metrics.widthPixels - dp(20));
-        if (width < dp(240)) return;
-
-        int videoHeightPx = Math.max(dp(140),
-                Math.min(dp(250), Math.round((width) * 9f / 16f)));
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return;
 
         RonaldoGoalOverlayView view = new RonaldoGoalOverlayView(
-                this, snapshot, videoHeightPx, this::hideRonaldoOverlay);
-
+                this, snapshot, this::hideRonaldoOverlay);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                width,
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_FULLSCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
         );
-        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        params.y = getStatusBarHeight() + dp(10);
-        params.setTitle("QazTer Ronaldo live goal overlay");
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = 0;
+        params.y = 0;
+        if (Build.VERSION.SDK_INT >= 28) {
+            params.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        params.setTitle("QazTer Ronaldo full-screen goal player");
 
         try {
             windowManager.addView(view, params);
             ronaldoOverlayView = view;
             view.startPlayback();
 
-            long dismissAfter = snapshot.hasVideo() ? 180000L : 10000L;
+            // Video ended callbacks show the count. This timer is only a failsafe
+            // for a stream that never sends an ENDED event.
+            long dismissAfter = snapshot.hasVideo() ? 600000L : 10000L;
             mainHandler.postDelayed(() -> {
-                if (ronaldoOverlayView == view) hideRonaldoOverlay();
+                if (ronaldoOverlayView == view) {
+                    if (snapshot.hasVideo()) view.showGoalCount();
+                    else hideRonaldoOverlay();
+                }
             }, dismissAfter);
         } catch (RuntimeException ignored) {
             ronaldoOverlayView = null;
