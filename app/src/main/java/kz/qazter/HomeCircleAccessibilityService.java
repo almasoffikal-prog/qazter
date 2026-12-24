@@ -191,6 +191,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private final ExecutorService ronaldoLiveExecutor =
             Executors.newSingleThreadExecutor();
     private final AtomicBoolean ronaldoLiveFetchInFlight = new AtomicBoolean(false);
+    // Remember manual ron requests that arrive while an automatic poll is running.
+    private volatile boolean ronaldoManualSearchPending;
     private RonaldoLiveClient.Snapshot latestRonaldoSnapshot;
     private final Runnable ronaldoLivePoll = new Runnable() {
         @Override public void run() {
@@ -555,8 +557,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private void requestRonaldoSnapshot(boolean manualSearch) {
         if (serviceDestroyed || !accessibilityServiceActive) return;
-        
-        if (!ronaldoLiveFetchInFlight.compareAndSet(false, true)) return;
+
+        if (!ronaldoLiveFetchInFlight.compareAndSet(false, true)) {
+            // Do not drop the user's command just because the five-second
+            // background refresh started a moment earlier.
+            if (manualSearch) ronaldoManualSearchPending = true;
+            return;
+        }
 
         try {
             ronaldoLiveExecutor.execute(() -> {
@@ -569,13 +576,27 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 }
                 final RonaldoLiveClient.Snapshot result = snapshot;
                 mainHandler.post(() -> {
+                    boolean queuedManualSearch = ronaldoManualSearchPending;
+                    ronaldoManualSearchPending = false;
                     ronaldoLiveFetchInFlight.set(false);
-                    if (result == null || serviceDestroyed || !accessibilityServiceActive) return;
-                    handleRonaldoSnapshot(result, manualSearch);
+
+                    if (serviceDestroyed || !accessibilityServiceActive) return;
+                    if (result == null) {
+                        // A failed automatic request must not consume ron.
+                        if (manualSearch || queuedManualSearch) {
+                            mainHandler.postDelayed(
+                                    () -> requestRonaldoSnapshot(true), 900L);
+                        }
+                        return;
+                    }
+                    handleRonaldoSnapshot(result, manualSearch || queuedManualSearch);
                 });
             });
         } catch (RuntimeException exception) {
             ronaldoLiveFetchInFlight.set(false);
+            if (manualSearch && !serviceDestroyed && accessibilityServiceActive) {
+                mainHandler.postDelayed(() -> requestRonaldoSnapshot(true), 900L);
+            }
         }
     }
 
@@ -589,7 +610,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (previousCount < 0) {
             // First read establishes a baseline; it does not replay an old goal.
             prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
-            if (manualSearch && snapshot.hasMedia()) showRonaldoOverlay(snapshot);
+            if (manualSearch) showRonaldoOverlay(snapshot);
             return;
         }
 
@@ -604,7 +625,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
         }
 
-        if (manualSearch && snapshot.hasMedia()) showRonaldoOverlay(snapshot);
+        if (manualSearch) showRonaldoOverlay(snapshot);
     }
 
     private void showRonaldoOverlay(RonaldoLiveClient.Snapshot snapshot) {

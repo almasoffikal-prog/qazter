@@ -1,3 +1,11 @@
+## 0.4.54 — 2026-12-24
+
+- Fixed manual ron requests being dropped when a five-second automatic Ronaldo refresh was already in flight. The manual request is queued and applied to the in-flight response; on a transient fetch failure it is retried.
+- Fixed ron doing nothing when the server has no clean MP4 or photo. Manual ron now always opens the Ronaldo screen and shows the current confirmed goal count as a clean fallback.
+- Automatic goal detection remains media-independent and still opens the goal screen on a newly confirmed count.
+- Preserves 0.4.53 behavior: saved playback session across lock/service restart, direct-MP4-only playback to avoid YouTube Shorts chrome, and the animated count.
+- Android versionCode 62: normal update from 0.4.53 (61).
+
 ## 0.4.53 — 2026-12-24
 
 - Fixed playback disappearing after lock/unlock when Android tears down and recreates the Accessibility service. The active match/media metadata is persisted, the last MP4 timestamp remains in SharedPreferences, and the same clip is reconstructed at the saved position after service reconnect/unlock.
