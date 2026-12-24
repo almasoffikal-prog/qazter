@@ -24,7 +24,7 @@ import android.widget.TextView;
  */
 public final class RonaldoGoalOverlayView extends LinearLayout {
     private static final String GOAL_992_EMBED_URL =
-            "https://www.youtube-nocookie.com/embed/dvDgRP6XTAE"
+            "https://www.youtube-nocookie.com/embed/fNfWEdCVw14"
                     + "?autoplay=1&mute=0&playsinline=1&controls=1&rel=0";
 
     private final WebView player;
