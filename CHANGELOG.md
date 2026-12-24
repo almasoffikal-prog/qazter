@@ -1,3 +1,12 @@
+## 0.4.61 — 2026-12-24
+
+- Made the goal-count transition unmistakable: on a new confirmed goal, the previous count (for example, 991) remains fully visible for 1.5 seconds.
+- The old number then slides upward and fades while the new number rises from below and settles clearly into place (for example, 992).
+- Refined the results screen with a dark navy gradient, larger high-contrast number, Al-Nassr crest, Cristiano Ronaldo name and a gold accent divider.
+- The results page remains visible for ten seconds. The timer and current animation progress pause while locked and resume after unlock.
+- Video/photo playback remains disabled. Five-second automatic goal polling and cross-app Accessibility overlay remain enabled.
+- Android versionCode 69: normal update from 0.4.60 (68).
+
 ## 0.4.60 — 2026-12-24
 
 - Removed all video and photo playback from the Ronaldo overlay. No clip is opened or rendered.
