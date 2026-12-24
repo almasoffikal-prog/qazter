@@ -1,3 +1,11 @@
+## 0.4.57 — 2026-12-24
+
+- Reduced portrait black masks from 10.5%/21% to 7.5%/7.5% of screen height so the visible video area is less cropped. The YouTube player still fills the full screen behind the masks.
+- Added automatic recovery if the YouTube player unexpectedly enters PAUSED. The intentional pause used for screen-lock position saving is protected and does not auto-resume until unlock.
+- Removed deprecated YouTube parameters `modestbranding`, `showinfo` and `autohide`; kept the currently supported `controls=0` and `disablekb=1` parameters.
+- The central pause/play feedback icon is owned by YouTube's embedded player and cannot reliably be removed through the IFrame API; it may briefly appear during player interaction.
+- Android versionCode 65: normal update from 0.4.56 (64).
+
 ## 0.4.56 — 2026-12-24
 
 - Added portrait-only black overlay masks above the YouTube player to cover the top title/channel strip and the bottom Shorts/Share strip seen in the submitted device screenshot.
