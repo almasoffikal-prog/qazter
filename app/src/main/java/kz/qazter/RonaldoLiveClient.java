@@ -113,12 +113,9 @@ public final class RonaldoLiveClient {
                 return WORKER_HOST.equals(host)
                         && "/media/latest.mp4".equals(uri.getPath());
             }
-            if ("embed".equalsIgnoreCase(type)) {
-                return host.equals("youtube-nocookie.com")
-                        || host.endsWith(".youtube-nocookie.com")
-                        || host.equals("youtube.com")
-                        || host.endsWith(".youtube.com");
-            }
+            // YouTube Shorts overlays (title, channel, Share and Shorts branding)
+            // are rendered inside Google's iframe and cannot be reliably removed.
+            // Accept only the clean Worker-hosted MP4; caller may use a photo/count.
             return false;
         } catch (RuntimeException ignored) {
             return false;

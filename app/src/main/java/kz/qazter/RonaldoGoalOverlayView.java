@@ -156,43 +156,19 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
                     + "object-fit:contain;background:#000' "
                     + "onload='QazTerMedia.started()' "
                     + "onerror='QazTerMedia.failed()'></body></html>";
-        } else {
-            String id = youtubeId(media);
-            if (id.isEmpty()) {
-                close();
-                return;
-            }
-            // Disable all player controls exposed by the YouTube embed API.
-            // Platform-owned Shorts overlays may still be controlled by YouTube.
+        } else if (snapshot.hasPhoto()) {
             html = pageStart
-                    + "<body><div id='p'></div><script>"
-                    + "var goalPlayer;var resumeAt=" + resumeAtJs + ";"
-                    + "window.qazterPauseAndSave=function(){try{if(!goalPlayer)return -1;"
-                    + "var t=goalPlayer.getCurrentTime()||0;goalPlayer.pauseVideo();"
-                    + "QazTerMedia.position(t);return t;}catch(e){return -1;}};"
-                    + "window.qazterResumePlayback=function(){try{if(goalPlayer)"
-                    + "goalPlayer.playVideo();else window.qazterResumeRequested=true;}catch(e){}};"
-                    + "setInterval(function(){try{if(goalPlayer&&goalPlayer.getPlayerState()===1)"
-                    + "QazTerMedia.position(goalPlayer.getCurrentTime()||0);}catch(e){}},1000);"
-                    + "window.onYouTubeIframeAPIReady=function(){goalPlayer=new YT.Player('p',{"
-                    + "width:window.innerWidth,height:window.innerHeight,videoId:'" + esc(id) + "',"
-                    + "playerVars:{autoplay:1,playsinline:1,controls:0,disablekb:1,"
-                    + "fs:0,rel:0,iv_load_policy:3,modestbranding:1,showinfo:0,"
-                    + "autohide:1,cc_load_policy:0},"
-                    + "events:{onReady:function(e){"
-                    + "try{e.target.setPlaybackQuality('hd1080')}catch(ignore){}"
-                    + "if(resumeAt>0)e.target.seekTo(resumeAt,true);"
-                    + "e.target.playVideo();"
-                    + "},onStateChange:function(e){"
-                    + "if(e.data===1)QazTerMedia.started();"
-                    + "else if(e.data===0)QazTerMedia.finished();"
-                    + "},onError:function(){QazTerMedia.failed()}}});};"
-                    + "var api=document.createElement('script');"
-                    + "api.src='https://www.youtube.com/iframe_api';"
-                    + "document.head.appendChild(api);"
-                    + "window.onresize=function(){try{if(goalPlayer)"
-                    + "goalPlayer.setSize(window.innerWidth,window.innerHeight)}catch(ignore){}};"
-                    + "</script></body></html>";
+                    + "<body><img src='" + esc(media)
+                    + "' style='position:absolute;inset:0;width:100vw;height:100vh;"
+                    + "object-fit:contain;background:#000' "
+                    + "onload='QazTerMedia.started()' "
+                    + "onerror='QazTerMedia.failed()'></body></html>";
+        } else {
+            // No YouTube iframe fallback: its Shorts branding is platform-owned.
+            // The service shows the clean 991 -> current-goal count instead.
+            showGoalCount();
+            return;
+
         }
 
         player.loadDataWithBaseURL("https://www.youtube-nocookie.com/",

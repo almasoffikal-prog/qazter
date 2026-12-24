@@ -1,3 +1,11 @@
+## 0.4.53 — 2026-12-24
+
+- Fixed playback disappearing after lock/unlock when Android tears down and recreates the Accessibility service. The active match/media metadata is persisted, the last MP4 timestamp remains in SharedPreferences, and the same clip is reconstructed at the saved position after service reconnect/unlock.
+- The active clip session is retained during onUnbind/onDestroy instead of being cleared; explicit close/end clears the saved session. Saved sessions expire after 24 hours to avoid replaying stale clips.
+- YouTube iframe embeds are no longer accepted for playback. Shorts title/channel/Share overlays are controlled by YouTube and cannot be reliably removed by the app. The app plays only the direct Worker MP4; when unavailable it shows a photo, or the clean animated goal count instead of showing Shorts chrome.
+- The 991-to-current-count animation and full-screen Al Nassr count layout are preserved.
+- Android versionCode 61: normal update from 0.4.52 (60).
+
 ## 0.4.52 — 2026-12-24
 
 - YouTube embed controls, keyboard navigation, fullscreen controls, captions and available branding options are disabled; the player frame is not touch-interactive. A direct MP4 remains the cleanest output without YouTube Shorts chrome. YouTube may still show platform-owned overlays that its embed API does not let third-party apps remove.

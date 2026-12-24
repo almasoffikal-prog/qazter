@@ -136,7 +136,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 scheduleHomeForegroundRecovery();
                 startRonaldoLiveTracking();
                 if (Intent.ACTION_USER_PRESENT.equals(action)) {
-                    restoreRonaldoOverlayAfterUnlock();
+                    mainHandler.postDelayed(
+                            HomeCircleAccessibilityService.this::restoreRonaldoSessionIfNeeded,
+                            300L);
                 }
             }
         }
@@ -183,6 +185,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private boolean accessibilityServiceActive;
     private static final long RONALDO_LIVE_POLL_INTERVAL_MS = 5000L;
     private static final String RONALDO_LIVE_PREFS = "qazter_ronaldo_live";
+    private static final String RONALDO_SESSION_PREFS = "qazter_ronaldo_session";
+    private static final long RONALDO_SESSION_MAX_AGE_MS = 24L * 60L * 60L * 1000L;
     private static final String KEY_LAST_SEEN_GOALS = "last_seen_confirmed_goals";
     private final ExecutorService ronaldoLiveExecutor =
             Executors.newSingleThreadExecutor();
@@ -373,6 +377,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         mainHandler.removeCallbacks(updateCheckLoop);
         mainHandler.post(updateCheckLoop);
         startRonaldoLiveTracking();
+        // Restore a clip if Android recreated the Accessibility service while
+        // the phone was locked. The method itself waits until Keyguard is gone.
+        mainHandler.postDelayed(this::restoreRonaldoSessionIfNeeded, 500L);
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         boolean hasSavedArea = prefs.contains(KEY_AREA_X)
@@ -601,12 +608,15 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     }
 
     private void showRonaldoOverlay(RonaldoLiveClient.Snapshot snapshot) {
-        if (snapshot == null || !snapshot.hasMedia() || windowManager == null
+        // A new confirmed goal must still show its count when no clean MP4/photo
+        // exists. YouTube embeds are rejected so their Shorts chrome never appears.
+        if (snapshot == null || windowManager == null
                 || serviceDestroyed || !accessibilityServiceActive) return;
 
         hideRonaldoOverlay();
         android.util.DisplayMetrics metrics = getRealScreenMetrics();
         if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return;
+        saveRonaldoOverlaySession(snapshot);
 
         RonaldoGoalOverlayView view = new RonaldoGoalOverlayView(
                 this, snapshot, this::hideRonaldoOverlay);
@@ -634,17 +644,81 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             ronaldoOverlayParams = params;
             windowManager.addView(view, params);
             ronaldoOverlayView = view;
-            view.startPlayback();
+            if (snapshot.hasVideo() || snapshot.hasPhoto()) {
+                view.startPlayback();
+            } else {
+                view.showGoalCount();
+            }
 
             // Lock time is excluded from the playback timeout.
-            long dismissAfter = snapshot.hasVideo() ? 600000L : 10000L;
+            long dismissAfter = snapshot.hasVideo() ? 600000L
+                    : (snapshot.hasPhoto() ? 10000L : 5000L);
             scheduleRonaldoOverlayFailsafe(view, dismissAfter);
         } catch (RuntimeException ignored) {
             ronaldoOverlayView = null;
             ronaldoOverlayParams = null;
             ronaldoOverlayDetachedForLock = false;
+            clearRonaldoOverlaySession();
             view.dispose();
         }
+    }
+
+    private void saveRonaldoOverlaySession(RonaldoLiveClient.Snapshot snapshot) {
+        getSharedPreferences(RONALDO_SESSION_PREFS, MODE_PRIVATE).edit()
+                .putBoolean("active", true)
+                .putLong("saved_at", System.currentTimeMillis())
+                .putInt("career_goals", snapshot.careerGoals)
+                .putString("event_key", snapshot.eventKey)
+                .putString("match_name", snapshot.matchName)
+                .putString("minute", snapshot.minute)
+                .putString("video_type", snapshot.videoType)
+                .putString("video_url", snapshot.videoUrl)
+                .putString("photo_url", snapshot.photoUrl)
+                .commit();
+    }
+
+    private void clearRonaldoOverlaySession() {
+        getSharedPreferences(RONALDO_SESSION_PREFS, MODE_PRIVATE)
+                .edit().clear().apply();
+    }
+
+    private RonaldoLiveClient.Snapshot readRonaldoOverlaySession() {
+        SharedPreferences prefs = getSharedPreferences(RONALDO_SESSION_PREFS, MODE_PRIVATE);
+        if (!prefs.getBoolean("active", false)) return null;
+
+        long savedAt = prefs.getLong("saved_at", 0L);
+        if (savedAt <= 0L || System.currentTimeMillis() - savedAt > RONALDO_SESSION_MAX_AGE_MS) {
+            clearRonaldoOverlaySession();
+            return null;
+        }
+
+        int goals = prefs.getInt("career_goals", -1);
+        if (goals < 1 || goals > 1500) {
+            clearRonaldoOverlaySession();
+            return null;
+        }
+
+        return new RonaldoLiveClient.Snapshot(
+                goals,
+                prefs.getString("event_key", ""),
+                prefs.getString("match_name", ""),
+                prefs.getString("minute", ""),
+                prefs.getString("video_type", ""),
+                prefs.getString("video_url", ""),
+                prefs.getString("photo_url", ""));
+    }
+
+    private void restoreRonaldoSessionIfNeeded() {
+        if (serviceDestroyed || !accessibilityServiceActive || !isDeviceReadyForHome()
+                || windowManager == null) return;
+
+        if (ronaldoOverlayView != null) {
+            restoreRonaldoOverlayAfterUnlock();
+            return;
+        }
+
+        RonaldoLiveClient.Snapshot saved = readRonaldoOverlaySession();
+        if (saved != null) showRonaldoOverlay(saved);
     }
 
     private void scheduleRonaldoOverlayFailsafe(
@@ -715,11 +789,20 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 scheduleRonaldoOverlayFailsafe(view, ronaldoOverlayFailsafeRemainingMs);
             }
         } catch (RuntimeException ignored) {
-            hideRonaldoOverlay();
+            // Some Android builds invalidate accessibility overlay windows while
+            // the lock screen is transitioning. Preserve the saved clip and
+            // recreate it after the window manager is ready again.
+            hideRonaldoOverlay(true);
+            mainHandler.postDelayed(this::restoreRonaldoSessionIfNeeded, 700L);
         }
     }
 
     private void hideRonaldoOverlay() {
+        hideRonaldoOverlay(false);
+    }
+
+    private void hideRonaldoOverlay(boolean preserveSession) {
+        if (!preserveSession) clearRonaldoOverlaySession();
         RonaldoGoalOverlayView view = ronaldoOverlayView;
         ronaldoOverlayView = null;
         if (ronaldoOverlayFailsafe != null) {
@@ -1542,7 +1625,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         // Accessibility may interrupt event delivery without unbinding the service.
         // Keep the watchdog alive so the selected Home zone can recover.
         hideOverlay();
-        hideRonaldoOverlay();
+        hideRonaldoOverlay(true);
         hideUpdateBanner();
         syncLauncherIconVisibility();
         scheduleLauncherVisibilityRetries();
