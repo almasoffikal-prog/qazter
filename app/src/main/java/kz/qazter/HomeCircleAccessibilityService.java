@@ -610,13 +610,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (previousCount < 0) {
             // First read establishes a baseline; it does not replay an old goal.
             prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
-            if (manualSearch) showRonaldoOverlay(snapshot);
+            if (manualSearch) showRonaldoOverlay(snapshot, false);
             return;
         }
 
         if (snapshot.careerGoals > previousCount) {
             prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
-            showRonaldoOverlay(snapshot);
+            showRonaldoOverlay(snapshot, true);
             return;
         }
 
@@ -625,12 +625,13 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
         }
 
-        if (manualSearch) showRonaldoOverlay(snapshot);
+        if (manualSearch) showRonaldoOverlay(snapshot, false);
     }
 
-    private void showRonaldoOverlay(RonaldoLiveClient.Snapshot snapshot) {
-        // A new confirmed goal must still show its count when no clean MP4/photo
-        // exists. YouTube embeds are rejected so their Shorts chrome never appears.
+    private void showRonaldoOverlay(
+            RonaldoLiveClient.Snapshot snapshot, boolean animateCount) {
+        // The requested ron screen is intentionally count-only. Media links may
+        // still be collected by Server 12, but this overlay never starts a player.
         if (snapshot == null || windowManager == null
                 || serviceDestroyed || !accessibilityServiceActive) return;
 
@@ -640,7 +641,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         saveRonaldoOverlaySession(snapshot);
 
         RonaldoGoalOverlayView view = new RonaldoGoalOverlayView(
-                this, snapshot, this::hideRonaldoOverlay);
+                this, snapshot, this::hideRonaldoOverlay, animateCount);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -659,22 +660,17 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             params.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
-        params.setTitle("QazTer Ronaldo full-screen goal player");
+        params.setTitle("QazTer Ronaldo goal count");
 
         try {
             ronaldoOverlayParams = params;
             windowManager.addView(view, params);
             ronaldoOverlayView = view;
-            if (snapshot.hasVideo() || snapshot.hasPhoto()) {
-                view.startPlayback();
-            } else {
-                view.showGoalCount();
-            }
+            view.showGoalCount();
 
-            // Lock time is excluded from the playback timeout.
-            long dismissAfter = snapshot.hasVideo() ? 600000L
-                    : (snapshot.hasPhoto() ? 10000L : 5000L);
-            scheduleRonaldoOverlayFailsafe(view, dismissAfter);
+            // The count screen closes itself after 3.2 seconds; this is a
+            // separate safety close in case the view animation is interrupted.
+            scheduleRonaldoOverlayFailsafe(view, 5000L);
         } catch (RuntimeException ignored) {
             ronaldoOverlayView = null;
             ronaldoOverlayParams = null;
@@ -739,7 +735,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         }
 
         RonaldoLiveClient.Snapshot saved = readRonaldoOverlaySession();
-        if (saved != null) showRonaldoOverlay(saved);
+        if (saved != null) showRonaldoOverlay(saved, false);
     }
 
     private void scheduleRonaldoOverlayFailsafe(
