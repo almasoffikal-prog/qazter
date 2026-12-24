@@ -1,3 +1,11 @@
+## 0.4.50 — 2026-12-24
+
+- Added the supplied Al Nassr crest as the initial full-screen poster, so the overlay is not blank/black while the video player loads.
+- The crest stays visible until MP4, YouTube playback, or the fallback photo confirms that media has started; it then fades away.
+- Registered the YouTube IFrame API callback before loading its script to avoid a load-order race on slower devices.
+- Preserved the existing full-screen player, hidden controls, goal-count-after-video behavior and automatic close.
+- Android versionCode 58: normal update from 0.4.49 (57).
+
 ## 0.4.49 — 2026-12-24
 
 - Ronaldo video overlay now covers the full display in immersive mode instead of a small top-of-screen window.
