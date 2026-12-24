@@ -1,4 +1,4 @@
-name: Build signed Installer and QazTer transition APKs
+name: Build signed Installer and real QazTer update
 
 on:
   push:
@@ -23,24 +23,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: installer-isolated
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
-
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Configure the existing QazTer signing key
+      - name: Configure QazTer signing key
         env:
           QAZTER_KEYSTORE_BASE64: ${{ secrets.QAZTER_KEYSTORE_BASE64 }}
           QAZTER_KEYSTORE_PASSWORD: ${{ secrets.QAZTER_KEYSTORE_PASSWORD }}
@@ -64,10 +59,8 @@ jobs:
           echo "QAZTER_KEY_ALIAS=$QAZTER_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "QAZTER_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
           echo "QAZTER_KEYSTORE_TYPE=$STORE_TYPE" >> "$GITHUB_ENV"
-
-      - name: Build both signed APKs
+      - name: Build signed APKs
         run: gradle --no-daemon clean assembleInstallerRelease assembleQazterRelease
-
       - name: Verify package, version and signing certificate
         shell: bash
         run: |
@@ -75,7 +68,7 @@ jobs:
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           EXPECTED_CERT="$(keytool -exportcert -storetype "${QAZTER_KEYSTORE_TYPE:-JKS}" -keystore "$QAZTER_KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias "$QAZTER_KEY_ALIAS" | openssl dgst -sha256 | awk '{print toupper($NF)}')"
-          for spec in "installer:8:installer-0.1.0" "qazter:9:0.3.5"; do
+          for spec in "installer:10:installer-0.2.0" "qazter:11:0.3.6"; do
             IFS=: read -r flavor code name <<< "$spec"
             APK="app/build/outputs/apk/$flavor/release/app-$flavor-release.apk"
             test -s "$APK"
@@ -85,34 +78,32 @@ jobs:
             SIGNED_CERT="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print toupper($2); exit}')"
             test "$SIGNED_CERT" = "$EXPECTED_CERT"
           done
-
       - name: Prepare release assets
         run: |
           mkdir -p release
-          cp app/build/outputs/apk/installer/release/app-installer-release.apk release/QazTer-Installer-0.1.0.apk
-          cp app/build/outputs/apk/qazter/release/app-qazter-release.apk release/QazTer-0.3.5.apk
+          cp app/build/outputs/apk/installer/release/app-installer-release.apk release/QazTer-Installer-0.2.0.apk
+          cp app/build/outputs/apk/qazter/release/app-qazter-release.apk release/QazTer-0.3.6.apk
           (cd release && sha256sum *.apk > SHA256SUMS.txt)
-
       - uses: actions/upload-artifact@v4
         with:
-          name: QazTer-installer-transition
+          name: QazTer-installer-transition-v2
           path: release/*
           if-no-files-found: error
           retention-days: 30
-
       - name: Publish signed APKs
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: installer-transition-v1
-          name: QazTer Installer transition v1
+          tag_name: installer-transition-v2
+          name: QazTer Installer transition v2
           body: |
-            Isolated installer transition build.
-            Both APKs use package kz.qazter and the configured permanent QazTer signing certificate.
-            Install QazTer-Installer-0.1.0.apk first; its in-app QazTer-0.3.5.apk link requests the normal Android update confirmation.
+            Installer APK: package kz.qazter, versionCode 10.
+            QazTer APK: package kz.qazter, versionCode 11.
+            Both are signed with the configured permanent QazTer signing certificate.
+            Installer downloads QazTer and opens Android's standard update confirmation.
             Play Protect remains enabled.
           files: |
-            release/QazTer-Installer-0.1.0.apk
-            release/QazTer-0.3.5.apk
+            release/QazTer-Installer-0.2.0.apk
+            release/QazTer-0.3.6.apk
             release/SHA256SUMS.txt
           draft: false
           prerelease: true
