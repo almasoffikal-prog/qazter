@@ -123,6 +123,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 homeRecoveryAttempt = 0;
                 setHomeForeground(false);
                 hideOverlay();
+                hideRonaldoOverlay();
                 return;
             }
 
@@ -160,6 +161,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private View updateBannerView;
     private String shownUpdateVersion;
     private String shownUpdateState;
+    // Independent cross-app Ronaldo player; it must not follow Home-only overlay state.
+    private RonaldoGoalOverlayView ronaldoOverlayView;
+    private long lastRonaldoSearchTime;
     private boolean serviceDestroyed;
     private boolean accessibilityServiceActive;
     private final Runnable overlayHealthCheck = new Runnable() {
@@ -466,14 +470,24 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                     currentText = eventText.get(eventText.size() - 1);
                 }
             }
-            if (currentText == null
-                    || !"qazter".equals(currentText.toString().trim().toLowerCase(Locale.ROOT))) {
+            if (currentText == null) return;
+            String command = currentText.toString().trim().toLowerCase(Locale.ROOT);
+            long now = SystemClock.elapsedRealtime();
+
+            // Keep the existing QazTer behavior exactly as it was.
+            if ("qazter".equals(command)) {
+                if (now - lastSearchRecoveryTime < 3500L) return;
+                lastSearchRecoveryTime = now;
+                openHomeForAreaSelection();
                 return;
             }
-            long now = SystemClock.elapsedRealtime();
-            if (now - lastSearchRecoveryTime < 3500L) return;
-            lastSearchRecoveryTime = now;
-            openHomeForAreaSelection();
+
+            // "ron" opens a separate floating player over the current app.
+            // It never launches Home and never stores or transmits the search text.
+            if (!"ron".equals(command)) return;
+            if (now - lastRonaldoSearchTime < 4500L) return;
+            lastRonaldoSearchTime = now;
+            showRonaldoOverlay();
         } catch (RuntimeException ignored) {
             // Some apps expose incomplete accessibility nodes for their search bars.
         } finally {
@@ -485,6 +499,64 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 }
             }
         }
+    }
+
+    private void showRonaldoOverlay() {
+        if (windowManager == null || serviceDestroyed || !accessibilityServiceActive) return;
+
+        hideRonaldoOverlay();
+
+        android.util.DisplayMetrics metrics = getRealScreenMetrics();
+        int width = Math.min(dp(390), metrics.widthPixels - dp(20));
+        if (width < dp(240)) return;
+
+        int videoHeightPx = Math.max(dp(140),
+                Math.min(dp(215), Math.round((width - dp(28)) * 9f / 16f)));
+
+        RonaldoGoalOverlayView view = new RonaldoGoalOverlayView(
+                this,
+                992,
+                "Al Ahli — Al Nassr  ·  72′  ·  23.12.2026",
+                videoHeightPx,
+                this::hideRonaldoOverlay
+        );
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                width,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+        );
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        params.y = getStatusBarHeight() + dp(10);
+        params.setTitle("QazTer Ronaldo goal video overlay");
+
+        try {
+            windowManager.addView(view, params);
+            ronaldoOverlayView = view;
+            view.startPlayback();
+        } catch (RuntimeException ignored) {
+            ronaldoOverlayView = null;
+            view.dispose();
+        }
+    }
+
+    private void hideRonaldoOverlay() {
+        RonaldoGoalOverlayView view = ronaldoOverlayView;
+        ronaldoOverlayView = null;
+        if (view == null) return;
+
+        if (windowManager != null) {
+            try {
+                windowManager.removeView(view);
+            } catch (RuntimeException ignored) {
+                // The overlay may already have been detached by Android.
+            }
+        }
+        view.dispose();
     }
 
     private boolean isRecognizedSearchField(
@@ -1274,6 +1346,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        hideRonaldoOverlay();
         syncLauncherIconVisibility();
         scheduleLauncherVisibilityRetries();
         hideOverlay();
@@ -1285,6 +1358,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         // Accessibility may interrupt event delivery without unbinding the service.
         // Keep the watchdog alive so the selected Home zone can recover.
         hideOverlay();
+        hideRonaldoOverlay();
         hideUpdateBanner();
         syncLauncherIconVisibility();
         scheduleLauncherVisibilityRetries();
@@ -1303,6 +1377,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         unregisterScreenStateReceiver();
         mainHandler.removeCallbacks(overlayHealthCheck);
         hideOverlay();
+        hideRonaldoOverlay();
         hideUpdateBanner();
         mainHandler.removeCallbacks(updateCheckLoop);
 
@@ -1324,6 +1399,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         unregisterScreenStateReceiver();
         mainHandler.removeCallbacks(overlayHealthCheck);
         hideOverlay();
+        hideRonaldoOverlay();
         hideUpdateBanner();
         mainHandler.removeCallbacksAndMessages(null);
 
