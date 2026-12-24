@@ -668,17 +668,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             ronaldoOverlayParams = params;
             windowManager.addView(view, params);
             ronaldoOverlayView = view;
-            if (snapshot.hasVideo() || snapshot.hasPhoto()) {
-                view.startPlayback();
-            } else {
-                view.showGoalCount();
-            }
-
-            // The clip's completion callback opens the restored results screen.
-            // This longer failsafe covers a stalled player without cutting off normal clips.
-            long dismissAfter = snapshot.hasVideo() ? 600000L
-                    : (snapshot.hasPhoto() ? 10000L : 5000L);
-            scheduleRonaldoOverlayFailsafe(view, dismissAfter);
+            // Results-only mode: never start the video or photo URL.
+            // Show the final Ronaldo career-goals screen immediately for ten seconds.
+            view.showGoalCount();
+            scheduleRonaldoOverlayFailsafe(view, 12000L);
         } catch (RuntimeException ignored) {
             ronaldoOverlayView = null;
             ronaldoOverlayParams = null;

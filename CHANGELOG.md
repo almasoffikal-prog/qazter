@@ -1,3 +1,12 @@
+## 0.4.60 — 2026-12-24
+
+- Removed all video and photo playback from the Ronaldo overlay. No clip is opened or rendered.
+- A manual `ron` request or newly confirmed goal opens only the final results screen: Al-Nassr crest, CRISTIANO RONALDO, career-goal count and CAREER GOALS.
+- Only a newly confirmed increase animates the count; a manual request displays the exact current total.
+- The results screen stays visible for ten seconds. Its timer pauses while the phone is locked and resumes with the remaining time after unlock.
+- Server 12 polling remains every five seconds while the screen is interactive and unlocked. A confirmed increase appears above whichever app is currently open.
+- Android versionCode 68: normal update from 0.4.59 (67).
+
 ## 0.4.59 — 2026-12-24
 
 - Restored the post-video Ronaldo results screen: Al-Nassr crest, CRISTIANO RONALDO name, animated career-goal total and CAREER GOALS label.
