@@ -546,6 +546,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     }
 
     private void startRonaldoLiveTracking() {
+        // Deliberately not tied to Home: this poll continues above any foreground app
+        // while the display is on and the keyguard is unlocked.
         if (serviceDestroyed || !accessibilityServiceActive || !isDeviceReadyForHome()) return;
         mainHandler.removeCallbacks(ronaldoLivePoll);
         mainHandler.post(ronaldoLivePoll);
@@ -630,8 +632,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private void showRonaldoOverlay(
             RonaldoLiveClient.Snapshot snapshot, boolean animateCount) {
-        // The requested ron screen is intentionally count-only. Media links may
-        // still be collected by Server 12, but this overlay never starts a player.
+        // TYPE_ACCESSIBILITY_OVERLAY places the player above the current foreground
+        // app; this path is intentionally independent of Home Screen visibility.
         if (snapshot == null || windowManager == null
                 || serviceDestroyed || !accessibilityServiceActive) return;
 
@@ -666,11 +668,17 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             ronaldoOverlayParams = params;
             windowManager.addView(view, params);
             ronaldoOverlayView = view;
-            view.showGoalCount();
+            if (snapshot.hasVideo() || snapshot.hasPhoto()) {
+                view.startPlayback();
+            } else {
+                view.showGoalCount();
+            }
 
-            // The count screen closes itself after 3.2 seconds; this is a
-            // separate safety close in case the view animation is interrupted.
-            scheduleRonaldoOverlayFailsafe(view, 5000L);
+            // The clip's completion callback opens the restored results screen.
+            // This longer failsafe covers a stalled player without cutting off normal clips.
+            long dismissAfter = snapshot.hasVideo() ? 600000L
+                    : (snapshot.hasPhoto() ? 10000L : 5000L);
+            scheduleRonaldoOverlayFailsafe(view, dismissAfter);
         } catch (RuntimeException ignored) {
             ronaldoOverlayView = null;
             ronaldoOverlayParams = null;

@@ -1,3 +1,12 @@
+## 0.4.59 — 2026-12-24
+
+- Restored the post-video Ronaldo results screen: Al-Nassr crest, CRISTIANO RONALDO name, animated career-goal total and CAREER GOALS label.
+- MP4 completion and YouTube IFrame ENDED state now transition from playback to the results screen. Media-load failures fall back to the results screen instead of leaving a blank overlay.
+- Only a newly confirmed increase animates from the previous count; a manual `ron` request shows the exact current count without replaying a goal.
+- The service continues polling Server 12 every five seconds while the screen is interactive and unlocked, regardless of which app is in the foreground. A confirmed increase opens the non-touchable Accessibility overlay above the current app.
+- Preserves the prior confirmed-goal preference so an upgrade from 0.4.58 can detect the next increase (for example, 992 to 993) instead of treating the first response as a new goal.
+- Android versionCode 67: normal update from 0.4.58 (66).
+
 ## 0.4.58 — 2026-12-24
 
 - The `ron` overlay now displays only one large number: Ronaldo's confirmed career-goal total. The crest, player name, labels, match details, video/photo player and controls are not shown.
