@@ -1,3 +1,11 @@
+## 0.4.51 — 2026-12-24
+
+- Replaced the small/low-resolution Al Nassr splash asset with a scalable vector crest generated from the supplied high-resolution emblem artwork. It remains sharp on high-density and large displays.
+- Fixed repeat Ronaldo playback: disposing the first WebView no longer calls the process-wide WebView.pauseTimers(), which had stopped JavaScript timers for all subsequent WebViews in the app process.
+- Every new Ronaldo player now calls WebView.resumeTimers() before loading content and resumes its own WebView lifecycle.
+- Preserved full-screen playback, hidden YouTube controls, the crest during startup, and the career-goal count after video completion.
+- Android versionCode 59: normal update from 0.4.50 (58).
+
 ## 0.4.50 — 2026-12-24
 
 - Added the supplied Al Nassr crest as the initial full-screen poster, so the overlay is not blank/black while the video player loads.
