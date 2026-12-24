@@ -1,3 +1,11 @@
+## 0.4.55 — 2026-12-24
+
+- Restored YouTube embed playback as a fallback because the automatic video search stores official YouTube embed URLs unless a direct MP4 has been uploaded to R2. This fixes the previous version showing only the goal count when no MP4/photo was available.
+- Direct R2 MP4 playback remains first priority and continues to display without YouTube branding.
+- YouTube embed player controls, keyboard input, captions, fullscreen controls and player settings are disabled where the YouTube IFrame API supports it. YouTube-owned title/channel/Shorts overlays may still appear and cannot be guaranteed hidden.
+- Preserves lock/unlock playback position persistence and service-restart session restore from 0.4.53, plus the 0.4.54 queued manual ron request and no-media goal-count fallback.
+- Android versionCode 63: normal update from 0.4.54 (62).
+
 ## 0.4.54 — 2026-12-24
 
 - Fixed manual ron requests being dropped when a five-second automatic Ronaldo refresh was already in flight. The manual request is queued and applied to the in-flight response; on a transient fetch failure it is retried.
