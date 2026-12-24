@@ -572,7 +572,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (previousCount < 0) {
             // First read establishes a baseline; it does not replay an old goal.
             prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
-            if (manualSearch && snapshot.hasMedia()) if (snapshot.hasMedia()) showRonaldoOverlay(snapshot);
+            if (manualSearch && snapshot.hasMedia()) showRonaldoOverlay(snapshot);
             return;
         }
 
