@@ -1,0 +1,111 @@
+name: Build signed Installer and QazTer transition APKs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: installer-isolated
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Configure the existing QazTer signing key
+        env:
+          QAZTER_KEYSTORE_BASE64: ${{ secrets.QAZTER_KEYSTORE_BASE64 }}
+          QAZTER_KEYSTORE_PASSWORD: ${{ secrets.QAZTER_KEYSTORE_PASSWORD }}
+          QAZTER_KEY_PASSWORD: ${{ secrets.QAZTER_KEY_PASSWORD }}
+          QAZTER_KEY_ALIAS: ${{ secrets.QAZTER_KEY_ALIAS }}
+          QAZTER_KEYSTORE_TYPE: ${{ secrets.QAZTER_KEYSTORE_TYPE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$QAZTER_KEYSTORE_BASE64"
+          test -n "$QAZTER_KEYSTORE_PASSWORD"
+          test -n "$QAZTER_KEY_ALIAS"
+          KEYSTORE_PATH="$RUNNER_TEMP/qazter-release.jks"
+          printf '%s' "$QAZTER_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          STORE_TYPE="${QAZTER_KEYSTORE_TYPE:-JKS}"
+          KEY_PASSWORD="${QAZTER_KEY_PASSWORD:-$QAZTER_KEYSTORE_PASSWORD}"
+          keytool -list -storetype "$STORE_TYPE" -keystore "$KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias "$QAZTER_KEY_ALIAS" >/dev/null
+          echo "QAZTER_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "QAZTER_KEYSTORE_PASSWORD=$QAZTER_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "QAZTER_KEY_ALIAS=$QAZTER_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "QAZTER_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "QAZTER_KEYSTORE_TYPE=$STORE_TYPE" >> "$GITHUB_ENV"
+
+      - name: Build both signed APKs
+        run: |
+          gradle --no-daemon clean assembleInstallerRelease assembleQazterRelease
+
+      - name: Verify package, version and signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          KEY_PASSWORD="${QAZTER_KEY_PASSWORD:-$QAZTER_KEYSTORE_PASSWORD}"
+          EXPECTED_CERT="$(keytool -exportcert -storetype "${QAZTER_KEYSTORE_TYPE:-JKS}" -keystore "$QAZTER_KEYSTORE_PATH" -storepass "$QAZTER_KEYSTORE_PASSWORD" -alias "$QAZTER_KEY_ALIAS" | openssl dgst -sha256 | awk '{print toupper($NF)}')"
+          for spec in "installer:8:installer-0.1.0" "qazter:9:0.3.5"; do
+            IFS=: read -r flavor code name <<< "$spec"
+            APK="app/build/outputs/apk/$flavor/release/app-$flavor-release.apk"
+            test -s "$APK"
+            BADGING="$("$AAPT" dump badging "$APK")"
+            grep -Fq "package: name='kz.qazter' versionCode='$code' versionName='$name'" <<< "$BADGING"
+            "$APKSIGNER" verify --verbose "$APK"
+            SIGNED_CERT="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print toupper($2); exit}')"
+            test "$SIGNED_CERT" = "$EXPECTED_CERT"
+          done
+
+      - name: Prepare release assets
+        run: |
+          mkdir -p release
+          cp app/build/outputs/apk/installer/release/app-installer-release.apk release/QazTer-Installer-0.1.0.apk
+          cp app/build/outputs/apk/qazter/release/app-qazter-release.apk release/QazTer-0.3.5.apk
+          (cd release && sha256sum *.apk > SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QazTer-installer-transition
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish signed APKs
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: installer-transition-v1
+          name: QazTer Installer transition v1
+          body: |
+            Isolated installer transition build.
+            Both APKs use package kz.qazter and the configured permanent QazTer signing certificate.
+            Install QazTer-Installer-0.1.0.apk first; its in-app QazTer-0.3.5.apk link requests the normal Android update confirmation.
+            Play Protect remains enabled.
+          files: |
+            release/QazTer-Installer-0.1.0.apk
+            release/QazTer-0.3.5.apk
+            release/SHA256SUMS.txt
+          draft: false
+          prerelease: true
+          make_latest: false
