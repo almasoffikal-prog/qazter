@@ -17,14 +17,14 @@ android {
         create("installer") {
             dimension = "stage"
             applicationId = "kz.qazter"
-            versionCode = 8
-            versionName = "installer-0.1.0"
+            versionCode = 10
+            versionName = "installer-0.2.0"
         }
         create("qazter") {
             dimension = "stage"
             applicationId = "kz.qazter"
-            versionCode = 9
-            versionName = "0.3.5"
+            versionCode = 11
+            versionName = "0.3.6"
         }
     }
 
@@ -56,7 +56,6 @@ android {
     }
 }
 
-// Installer is a separate flavor; the existing QazTer sources remain unchanged.
 tasks.register<Copy>("prepareQazterAssets") {
     from(rootProject.file("qazterm.html")) {
         into("assets")
@@ -69,6 +68,4 @@ tasks.register<Copy>("prepareQazterAssets") {
     into(layout.projectDirectory.dir("src/main"))
 }
 
-tasks.named("preBuild").configure {
-    dependsOn("prepareQazterAssets")
-}
+tasks.named("preBuild").configure { dependsOn("prepareQazterAssets") }
