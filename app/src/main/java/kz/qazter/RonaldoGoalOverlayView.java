@@ -1,5 +1,7 @@
 package kz.qazter;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Color;
@@ -9,6 +11,7 @@ import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -16,36 +19,41 @@ import android.widget.TextView;
 
 /**
  * Results-only Ronaldo career-goal screen.
- * The screen never creates a video/photo player and stays visible for ten seconds.
+ * It never opens media. On a goal increase, the previous count stays visible,
+ * then only the final digit spins through 2..9 loops and stops on the new digit.
  */
 public final class RonaldoGoalOverlayView extends FrameLayout {
     private static final long DISPLAY_DURATION_MS = 10000L;
-    private static final long PREVIOUS_COUNT_HOLD_MS = 1500L;
-    private static final long COUNT_TRANSITION_DURATION_MS = 1100L;
+    private static final long PREVIOUS_COUNT_HOLD_MS = 1000L;
+    private static final long SPIN_STEP_MS = 130L;
+    private static final int SPIN_CYCLES = 3;
 
     private final Runnable closeAction;
     private final View contentView;
-    private final TextView previousCountView;
-    private final TextView currentCountView;
+    private final TextView prefixView;
+    private final TextView digitView;
+    private final TextView wholeNumberView;
     private final int targetCount;
     private final boolean animateIncrement;
+    private final boolean rollingDigitEnabled;
+    private final int[] spinDigits;
 
-    private ValueAnimator transitionAnimator;
+    private ValueAnimator spinAnimator;
     private boolean goalCountShown;
     private boolean displayStarted;
-    private boolean transitionStarted;
-    private boolean transitionFinished;
+    private boolean spinStarted;
+    private boolean spinFinished;
     private boolean suspended;
     private boolean disposed;
-    private int displayedCount;
-    private float transitionProgress;
+    private int spinIndex = -1;
+    private float spinProgress;
     private long remainingDisplayMs = DISPLAY_DURATION_MS;
     private long dismissDeadlineElapsed;
-    private long remainingTransitionDelayMs = PREVIOUS_COUNT_HOLD_MS;
-    private long transitionDeadlineElapsed;
+    private long remainingSpinDelayMs = PREVIOUS_COUNT_HOLD_MS;
+    private long spinDeadlineElapsed;
 
     private final Runnable startDisplayRunnable = this::startDisplay;
-    private final Runnable startTransitionRunnable = this::beginCountTransition;
+    private final Runnable startSpinRunnable = this::startSpin;
     private final Runnable dismissRunnable = this::close;
 
     public RonaldoGoalOverlayView(Context context,
@@ -56,9 +64,15 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
         this.closeAction = closeAction;
         this.animateIncrement = animateIncrement;
         this.targetCount = Math.max(0, snapshot == null ? 0 : snapshot.careerGoals);
-        this.displayedCount = animateIncrement
-                ? Math.max(0, targetCount - 1)
-                : targetCount;
+
+        int oldCount = animateIncrement ? Math.max(0, targetCount - 1) : targetCount;
+        String targetText = String.valueOf(targetCount);
+        this.rollingDigitEnabled = animateIncrement
+                && targetCount >= 10
+                && oldCount / 10 == targetCount / 10;
+        this.spinDigits = rollingDigitEnabled
+                ? buildSpinDigits(targetCount % 10)
+                : new int[0];
 
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
@@ -116,25 +130,42 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
         stageParams.topMargin = dp(2);
         content.addView(numberStage, stageParams);
 
-        previousCountView = createNumberView(context, displayedCount);
-        previousCountView.setAlpha(0f);
-        previousCountView.setScaleX(0.92f);
-        previousCountView.setScaleY(0.92f);
-        FrameLayout.LayoutParams previousParams = new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER);
-        numberStage.addView(previousCountView, previousParams);
+        if (rollingDigitEnabled) {
+            LinearLayout numberRow = new LinearLayout(context);
+            numberRow.setOrientation(LinearLayout.HORIZONTAL);
+            numberRow.setGravity(Gravity.CENTER);
+            FrameLayout.LayoutParams rowParams = new FrameLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER);
+            numberStage.addView(numberRow, rowParams);
 
-        currentCountView = createNumberView(context, targetCount);
-        currentCountView.setAlpha(0f);
-        currentCountView.setTranslationY(dp(34));
-        currentCountView.setScaleX(0.94f);
-        currentCountView.setScaleY(0.94f);
-        if (!animateIncrement || displayedCount >= targetCount) {
-            currentCountView.setVisibility(View.GONE);
+            String oldText = String.valueOf(oldCount);
+            String prefix = oldText.substring(0, oldText.length() - 1);
+            prefixView = createNumberView(context, prefix);
+            LinearLayout.LayoutParams prefixParams = new LinearLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT);
+            numberRow.addView(prefixView, prefixParams);
+
+            FrameLayout digitWindow = new FrameLayout(context);
+            digitWindow.setClipChildren(true);
+            digitWindow.setClipToPadding(true);
+            LinearLayout.LayoutParams digitWindowParams = new LinearLayout.LayoutParams(
+                    dp(76), LayoutParams.MATCH_PARENT);
+            numberRow.addView(digitWindow, digitWindowParams);
+
+            digitView = createNumberView(context,
+                    String.valueOf(oldCount % 10));
+            digitView.setGravity(Gravity.CENTER);
+            digitWindow.addView(digitView, new FrameLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
+            wholeNumberView = null;
+        } else {
+            prefixView = null;
+            digitView = null;
+            int initial = animateIncrement ? oldCount : targetCount;
+            wholeNumberView = createNumberView(context, String.valueOf(initial));
+            numberStage.addView(wholeNumberView, new FrameLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
         }
-        FrameLayout.LayoutParams currentParams = new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER);
-        numberStage.addView(currentCountView, currentParams);
 
         TextView label = new TextView(context);
         label.setText("CAREER GOALS");
@@ -152,9 +183,23 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
     }
 
-    private TextView createNumberView(Context context, int count) {
+    private int[] buildSpinDigits(int finalDigit) {
+        // Three visible laps (2,3,4,5,6,7,8,9) and a final exact stop on 2.
+        // The same wheel logic adapts if a future goal ends in a different digit.
+        int[] sequence = new int[SPIN_CYCLES * 8 + 1];
+        int index = 0;
+        for (int cycle = 0; cycle < SPIN_CYCLES; cycle++) {
+            for (int offset = 0; offset < 8; offset++) {
+                sequence[index++] = (finalDigit + offset) % 10;
+            }
+        }
+        sequence[index] = finalDigit;
+        return sequence;
+    }
+
+    private TextView createNumberView(Context context, String text) {
         TextView number = new TextView(context);
-        number.setText(String.valueOf(count));
+        number.setText(text);
         number.setTextColor(Color.WHITE);
         number.setTextSize(112);
         number.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
@@ -190,100 +235,108 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
                 .setInterpolator(new DecelerateInterpolator(1.5f))
                 .start();
 
-        previousCountView.animate().cancel();
-        previousCountView.animate()
-                .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(620L)
-                .setInterpolator(new DecelerateInterpolator(1.6f))
-                .start();
-
-        if (animateIncrement && displayedCount < targetCount) {
-            scheduleCountTransition();
+        if (rollingDigitEnabled) {
+            prefixView.setAlpha(1f);
+            digitView.setAlpha(1f);
+            digitView.setTranslationY(0f);
+            scheduleSpin();
+        } else if (wholeNumberView != null) {
+            wholeNumberView.setAlpha(1f);
+            wholeNumberView.setScaleX(1f);
+            wholeNumberView.setScaleY(1f);
         }
         scheduleDismiss();
     }
 
-    /** Leave the previous count fully readable before the visible digit change. */
-    private void scheduleCountTransition() {
-        if (disposed || suspended || transitionStarted || transitionFinished) return;
-        remainingTransitionDelayMs = Math.max(0L, remainingTransitionDelayMs);
-        transitionDeadlineElapsed =
-                SystemClock.elapsedRealtime() + remainingTransitionDelayMs;
-        removeCallbacks(startTransitionRunnable);
-        postDelayed(startTransitionRunnable, remainingTransitionDelayMs);
+    private void scheduleSpin() {
+        if (disposed || suspended || spinStarted || spinFinished || !rollingDigitEnabled) return;
+        remainingSpinDelayMs = Math.max(0L, remainingSpinDelayMs);
+        spinDeadlineElapsed = SystemClock.elapsedRealtime() + remainingSpinDelayMs;
+        removeCallbacks(startSpinRunnable);
+        postDelayed(startSpinRunnable, remainingSpinDelayMs);
     }
 
-    private void beginCountTransition() {
-        if (disposed || suspended || transitionStarted || transitionFinished) return;
-        transitionStarted = true;
-        currentCountView.setVisibility(View.VISIBLE);
-        resumeCountTransition();
+    private void startSpin() {
+        if (disposed || suspended || spinStarted || spinFinished || !rollingDigitEnabled) return;
+        spinStarted = true;
+        spinProgress = 0f;
+        spinIndex = -1;
+        showSpinDigit(0);
+        resumeSpin();
     }
 
-    /** Cross-fades and slides the old number up while the new number rises into place. */
-    private void resumeCountTransition() {
-        if (disposed || suspended || transitionFinished) return;
-        if (transitionAnimator != null) {
-            transitionAnimator.cancel();
-            transitionAnimator = null;
+    /** The final digit races through three laps, then lands exactly on the target digit. */
+    private void resumeSpin() {
+        if (disposed || suspended || spinFinished || !rollingDigitEnabled) return;
+        if (spinAnimator != null) {
+            spinAnimator.cancel();
+            spinAnimator = null;
         }
 
-        float start = Math.max(0f, Math.min(1f, transitionProgress));
-        applyTransitionProgress(start);
-        if (start >= 1f) {
-            finishCountTransition();
+        float lastIndex = spinDigits.length - 1f;
+        float start = Math.max(0f, Math.min(lastIndex, spinProgress));
+        if (start >= lastIndex) {
+            finishSpin();
             return;
         }
 
-        transitionAnimator = ValueAnimator.ofFloat(start, 1f);
-        transitionAnimator.setDuration(Math.max(180L,
-                (long) (COUNT_TRANSITION_DURATION_MS * (1f - start))));
-        transitionAnimator.setInterpolator(new DecelerateInterpolator(1.15f));
-        transitionAnimator.addUpdateListener(animation -> {
-            if (disposed || suspended) return;
-            transitionProgress = (Float) animation.getAnimatedValue();
-            applyTransitionProgress(transitionProgress);
-            if (transitionProgress >= 1f) finishCountTransition();
+        spinAnimator = ValueAnimator.ofFloat(start, lastIndex);
+        spinAnimator.setDuration(Math.max(100L,
+                (long) ((lastIndex - start) * SPIN_STEP_MS)));
+        spinAnimator.setInterpolator(new LinearInterpolator());
+        spinAnimator.addUpdateListener(animation -> {
+            if (disposed || suspended || spinFinished) return;
+            spinProgress = (Float) animation.getAnimatedValue();
+            int nextIndex = Math.min(spinDigits.length - 1,
+                    Math.max(0, (int) Math.floor(spinProgress + 0.0001f)));
+            if (nextIndex != spinIndex) showSpinDigit(nextIndex);
+            if (spinProgress >= lastIndex) finishSpin();
         });
-        transitionAnimator.start();
+        spinAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (!disposed && !suspended && !spinFinished) finishSpin();
+            }
+        });
+        spinAnimator.start();
     }
 
-    private void applyTransitionProgress(float progress) {
-        float p = Math.max(0f, Math.min(1f, progress));
-        float eased = p * p * (3f - 2f * p);
-        float distance = dp(34);
-
-        previousCountView.setAlpha(1f - eased);
-        previousCountView.setTranslationY(-distance * eased);
-        previousCountView.setScaleX(1f - 0.045f * eased);
-        previousCountView.setScaleY(1f - 0.045f * eased);
-
-        currentCountView.setAlpha(eased);
-        currentCountView.setTranslationY(distance * (1f - eased));
-        currentCountView.setScaleX(0.955f + 0.045f * eased);
-        currentCountView.setScaleY(0.955f + 0.045f * eased);
+    private void showSpinDigit(int index) {
+        if (index < 0 || index >= spinDigits.length || digitView == null) return;
+        spinIndex = index;
+        digitView.animate().cancel();
+        digitView.setText(String.valueOf(spinDigits[index]));
+        digitView.setTranslationY(dp(14));
+        digitView.setAlpha(0.65f);
+        digitView.setScaleX(0.94f);
+        digitView.setScaleY(0.94f);
+        digitView.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(105L)
+                .setInterpolator(new DecelerateInterpolator(1.4f))
+                .start();
     }
 
-    private void finishCountTransition() {
-        if (transitionFinished || disposed) return;
-        transitionFinished = true;
-        transitionProgress = 1f;
-        displayedCount = targetCount;
-        previousCountView.setAlpha(0f);
-        previousCountView.setTranslationY(-dp(34));
-        currentCountView.setText(String.valueOf(targetCount));
-        currentCountView.setContentDescription(String.valueOf(targetCount));
-        currentCountView.setAlpha(1f);
-        currentCountView.setTranslationY(0f);
-        currentCountView.setScaleX(1f);
-        currentCountView.setScaleY(1f);
-        if (transitionAnimator != null) {
-            ValueAnimator finished = transitionAnimator;
-            transitionAnimator = null;
+    private void finishSpin() {
+        if (spinFinished || disposed || suspended) return;
+        spinFinished = true;
+        spinProgress = spinDigits.length - 1f;
+        spinIndex = spinDigits.length - 1;
+        if (spinAnimator != null) {
+            ValueAnimator finished = spinAnimator;
+            spinAnimator = null;
             finished.removeAllUpdateListeners();
+            finished.removeAllListeners();
         }
+        digitView.animate().cancel();
+        digitView.setText(String.valueOf(targetCount % 10));
+        digitView.setTranslationY(0f);
+        digitView.setAlpha(1f);
+        digitView.setScaleX(1f);
+        digitView.setScaleY(1f);
+        digitView.setContentDescription(String.valueOf(targetCount));
     }
 
     private void scheduleDismiss() {
@@ -298,7 +351,7 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
         return false;
     }
 
-    /** Freeze the ten-second timer and current animation progress while locked. */
+    /** Freeze the ten-second timer and spinning digit while Android locks the screen. */
     public void pauseForScreenLock(Runnable afterPaused) {
         if (disposed) {
             if (afterPaused != null) afterPaused.run();
@@ -311,43 +364,39 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
 
         suspended = true;
         removeCallbacks(startDisplayRunnable);
-        removeCallbacks(startTransitionRunnable);
+        removeCallbacks(startSpinRunnable);
         removeCallbacks(dismissRunnable);
 
         if (displayStarted) {
             remainingDisplayMs = Math.max(0L,
                     dismissDeadlineElapsed - SystemClock.elapsedRealtime());
         }
-        if (displayStarted && !transitionStarted) {
-            remainingTransitionDelayMs = Math.max(0L,
-                    transitionDeadlineElapsed - SystemClock.elapsedRealtime());
+        if (displayStarted && !spinStarted && !spinFinished) {
+            remainingSpinDelayMs = Math.max(0L,
+                    spinDeadlineElapsed - SystemClock.elapsedRealtime());
         }
 
-        if (transitionAnimator != null) {
-            Object value = transitionAnimator.getAnimatedValue();
+        if (spinAnimator != null) {
+            Object value = spinAnimator.getAnimatedValue();
             if (value instanceof Float) {
-                transitionProgress = (Float) value;
-                applyTransitionProgress(transitionProgress);
+                spinProgress = (Float) value;
+                int nextIndex = Math.min(spinDigits.length - 1,
+                        Math.max(0, (int) Math.floor(spinProgress + 0.0001f)));
+                showSpinDigit(nextIndex);
             }
-            transitionAnimator.cancel();
-            transitionAnimator = null;
+            spinAnimator.cancel();
+            spinAnimator = null;
         }
 
         contentView.animate().cancel();
         contentView.setAlpha(1f);
         contentView.setScaleX(1f);
         contentView.setScaleY(1f);
-        previousCountView.animate().cancel();
-        if (!transitionStarted) {
-            previousCountView.setAlpha(1f);
-            previousCountView.setTranslationY(0f);
-            previousCountView.setScaleX(1f);
-            previousCountView.setScaleY(1f);
-        }
+        if (wholeNumberView != null) wholeNumberView.animate().cancel();
         if (afterPaused != null) afterPaused.run();
     }
 
-    /** Continue the same result page, animation and remaining time after unlock. */
+    /** Continue the same result page, wheel position and remaining time after unlock. */
     public void resumeAfterScreenUnlock() {
         if (disposed || !suspended) return;
         suspended = false;
@@ -357,11 +406,10 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
             return;
         }
 
-        if (transitionStarted && !transitionFinished) {
-            resumeCountTransition();
-        } else if (!transitionStarted && animateIncrement
-                && displayedCount < targetCount) {
-            scheduleCountTransition();
+        if (spinStarted && !spinFinished) {
+            resumeSpin();
+        } else if (!spinStarted && rollingDigitEnabled && !spinFinished) {
+            scheduleSpin();
         }
         scheduleDismiss();
     }
@@ -370,14 +418,16 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
         if (disposed) return;
         disposed = true;
         removeCallbacks(startDisplayRunnable);
-        removeCallbacks(startTransitionRunnable);
+        removeCallbacks(startSpinRunnable);
         removeCallbacks(dismissRunnable);
-        if (transitionAnimator != null) {
-            transitionAnimator.cancel();
-            transitionAnimator = null;
+        if (spinAnimator != null) {
+            spinAnimator.cancel();
+            spinAnimator = null;
         }
         contentView.animate().cancel();
-        previousCountView.animate().cancel();
+        if (prefixView != null) prefixView.animate().cancel();
+        if (digitView != null) digitView.animate().cancel();
+        if (wholeNumberView != null) wholeNumberView.animate().cancel();
         removeAllViews();
         setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
     }

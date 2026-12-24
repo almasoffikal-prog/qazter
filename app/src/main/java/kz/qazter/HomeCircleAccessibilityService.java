@@ -610,9 +610,10 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         int previousCount = prefs.getInt(KEY_LAST_SEEN_GOALS, -1);
 
         if (previousCount < 0) {
-            // First read establishes a baseline; it does not replay an old goal.
+            // First read establishes a baseline; a manual request still demonstrates
+            // the rolling final digit without changing the saved confirmed-goal value.
             prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
-            if (manualSearch) showRonaldoOverlay(snapshot, false);
+            if (manualSearch) showRonaldoOverlay(snapshot, true);
             return;
         }
 
@@ -627,7 +628,9 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
         }
 
-        if (manualSearch) showRonaldoOverlay(snapshot, false);
+        // Manual "ron" always previews previous-count -> current-count animation.
+        // This does not modify the confirmed-count preference.
+        if (manualSearch) showRonaldoOverlay(snapshot, true);
     }
 
     private void showRonaldoOverlay(

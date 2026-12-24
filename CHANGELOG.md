@@ -1,3 +1,12 @@
+## 0.4.62 — 2026-12-24
+
+- Fixed the manual `ron` path: it now animates the previous count instead of showing 992 immediately as a static number.
+- For a 991 → 992 change, the full 991 remains visible first; only the last digit then spins through 2,3,4,5,6,7,8,9 for three laps and lands exactly on 2.
+- Added a smooth, steady digit-wheel effect with a short upward motion on each digit change.
+- The screen remains visible for ten seconds. The wheel position and remaining display time pause on lock and resume after unlock.
+- Video/photo playback remains disabled. Five-second automatic goal polling and the cross-app Accessibility overlay remain enabled.
+- Android versionCode 70: normal update from 0.4.61 (69).
+
 ## 0.4.61 — 2026-12-24
 
 - Made the goal-count transition unmistakable: on a new confirmed goal, the previous count (for example, 991) remains fully visible for 1.5 seconds.
