@@ -1,3 +1,12 @@
+## 0.4.63 — 2026-12-24
+
+- Rebuilt the counter layout with equal-width 58 dp digit cells so the digits stay compact and evenly aligned.
+- The final digit is now drawn in a dedicated vertical wheel, not separate text blocks; this removes the excessive horizontal spacing.
+- The wheel rolls through 2,3,4,5,6,7,8,9 for three laps, decelerates smoothly, and stops exactly on 2.
+- The previous count remains fully visible before the wheel starts after 1.1 seconds; the whole results screen stays for ten seconds.
+- No video/photo playback. Five-second automatic polling, animated manual `ron` requests and cross-app overlay are preserved.
+- Android versionCode 71: normal update from 0.4.62 (70).
+
 ## 0.4.62 — 2026-12-24
 
 - Fixed the manual `ron` path: it now animates the previous count instead of showing 992 immediately as a static number.
