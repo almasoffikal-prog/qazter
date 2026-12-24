@@ -69,3 +69,5 @@ tasks.register<Copy>("prepareQazterAssets") {
 }
 
 tasks.named("preBuild").configure { dependsOn("prepareQazterAssets") }
+
+// Rebuild the updated installer and QazTer replacement APKs.
