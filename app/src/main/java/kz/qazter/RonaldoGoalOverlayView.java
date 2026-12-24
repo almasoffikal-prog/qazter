@@ -27,9 +27,9 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
     private static final long PREVIOUS_COUNT_HOLD_MS = 1100L;
     private static final long SPIN_STEP_MS = 145L;
     private static final int SPIN_CYCLES = 3;
-    private static final int DIGIT_CELL_WIDTH_DP = 58;
-    private static final int DIGIT_CELL_HEIGHT_DP = 136;
-    private static final float DIGIT_TEXT_SIZE_SP = 96f;
+    private static final int DIGIT_CELL_WIDTH_DP = 52;
+    private static final int DIGIT_CELL_HEIGHT_DP = 112;
+    private static final float DIGIT_TEXT_SIZE_SP = 78f;
 
     private final Runnable closeAction;
     private final View contentView;
@@ -74,7 +74,7 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
 
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] { 0xFF101D30, 0xFF050A12, 0xFF020407 });
+                new int[] { 0xFF090A0D, 0xFF101116, 0xFF08090C });
         setBackground(background);
         setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -86,7 +86,7 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER);
-        content.setPadding(dp(24), dp(24), dp(24), dp(24));
+        content.setPadding(dp(20), dp(22), dp(20), dp(22));
         content.setAlpha(0f);
         content.setScaleX(0.98f);
         content.setScaleY(0.98f);
@@ -95,29 +95,29 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
         ImageView crest = new ImageView(context);
         crest.setImageResource(R.drawable.al_nassr_splash);
         crest.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int crestSize = dp(92);
+        int crestSize = dp(76);
         LinearLayout.LayoutParams crestParams =
                 new LinearLayout.LayoutParams(crestSize, crestSize);
-        crestParams.bottomMargin = dp(20);
+        crestParams.bottomMargin = dp(18);
         content.addView(crest, crestParams);
 
         TextView name = new TextView(context);
         name.setText("CRISTIANO RONALDO");
         name.setTextColor(Color.WHITE);
-        name.setTextSize(16);
-        name.setLetterSpacing(0.18f);
+        name.setTextSize(14);
+        name.setLetterSpacing(0.10f);
         name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         name.setGravity(Gravity.CENTER);
         content.addView(name, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         View accent = new View(context);
-        accent.setBackgroundColor(0xFFC9A96B);
+        accent.setBackgroundColor(0x44FFFFFF);
         LinearLayout.LayoutParams accentParams = new LinearLayout.LayoutParams(
-                dp(54), dp(2));
+                dp(38), dp(1));
         accentParams.gravity = Gravity.CENTER_HORIZONTAL;
-        accentParams.topMargin = dp(14);
-        accentParams.bottomMargin = dp(8);
+        accentParams.topMargin = dp(12);
+        accentParams.bottomMargin = dp(6);
         content.addView(accent, accentParams);
 
         FrameLayout numberStage = new FrameLayout(context);
@@ -159,9 +159,9 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
 
         TextView label = new TextView(context);
         label.setText("CAREER GOALS");
-        label.setTextColor(0xFFD3DCE8);
-        label.setTextSize(14);
-        label.setLetterSpacing(0.25f);
+        label.setTextColor(0xFF8E929B);
+        label.setTextSize(11);
+        label.setLetterSpacing(0.18f);
         label.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         label.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
@@ -200,7 +200,7 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
         number.setText(text);
         number.setTextColor(Color.WHITE);
         number.setTextSize(DIGIT_TEXT_SIZE_SP);
-        number.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        number.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         number.setGravity(Gravity.CENTER);
         number.setIncludeFontPadding(false);
         number.setSingleLine(true);
@@ -414,7 +414,7 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
             super(context);
             paint.setColor(Color.WHITE);
             paint.setTextAlign(Paint.Align.CENTER);
-            paint.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+            paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
             paint.setTextSize(DIGIT_TEXT_SIZE_SP
                     * getResources().getDisplayMetrics().scaledDensity);
             paint.setShadowLayer(dp(9), 0f, dp(1), 0x6694B9E8);
@@ -440,9 +440,17 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
             int save = canvas.save();
             canvas.clipRect(0, 0, getWidth(), getHeight());
 
+            // iOS Clock-inspired selection lane: subtle center highlight, no heavy borders.
+            Paint lane = new Paint(Paint.ANTI_ALIAS_FLAG);
+            lane.setColor(0x12FFFFFF);
+            android.graphics.RectF laneRect = new android.graphics.RectF(
+                    dp(2), getHeight() * 0.5f - dp(38),
+                    getWidth() - dp(2), getHeight() * 0.5f + dp(38));
+            canvas.drawRoundRect(laneRect, dp(13), dp(13), lane);
+
             Paint.FontMetrics fm = paint.getFontMetrics();
             float baseline = getHeight() * 0.5f - (fm.ascent + fm.descent) * 0.5f;
-            float rowStep = Math.min(dp(104), getHeight() * 0.78f);
+            float rowStep = Math.min(dp(76), getHeight() * 0.72f);
             int center = Math.round(progress);
 
             for (int i = Math.max(0, center - 2);
