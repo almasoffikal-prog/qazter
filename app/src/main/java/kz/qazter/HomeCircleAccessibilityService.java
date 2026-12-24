@@ -538,9 +538,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
 
     private void requestRonaldoSnapshot(boolean manualSearch) {
         if (serviceDestroyed || !accessibilityServiceActive) return;
-        if (manualSearch && latestRonaldoSnapshot != null) {
-            showRonaldoOverlay(latestRonaldoSnapshot);
-        }
+        
         if (!ronaldoLiveFetchInFlight.compareAndSet(false, true)) return;
 
         try {
@@ -574,7 +572,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (previousCount < 0) {
             // First read establishes a baseline; it does not replay an old goal.
             prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
-            if (manualSearch) showRonaldoOverlay(snapshot);
+            if (manualSearch && snapshot.hasMedia()) if (snapshot.hasMedia()) showRonaldoOverlay(snapshot);
             return;
         }
 
@@ -589,11 +587,11 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
         }
 
-        if (manualSearch) showRonaldoOverlay(snapshot);
+        if (manualSearch && snapshot.hasMedia()) showRonaldoOverlay(snapshot);
     }
 
     private void showRonaldoOverlay(RonaldoLiveClient.Snapshot snapshot) {
-        if (snapshot == null || windowManager == null
+        if (snapshot == null || !snapshot.hasMedia() || windowManager == null
                 || serviceDestroyed || !accessibilityServiceActive) return;
 
         hideRonaldoOverlay();
@@ -603,7 +601,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         if (width < dp(240)) return;
 
         int videoHeightPx = Math.max(dp(140),
-                Math.min(dp(215), Math.round((width - dp(28)) * 9f / 16f)));
+                Math.min(dp(250), Math.round((width) * 9f / 16f)));
 
         RonaldoGoalOverlayView view = new RonaldoGoalOverlayView(
                 this, snapshot, videoHeightPx, this::hideRonaldoOverlay);
@@ -626,7 +624,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             ronaldoOverlayView = view;
             view.startPlayback();
 
-            long dismissAfter = snapshot.hasVideo() ? 45000L : 9000L;
+            long dismissAfter = snapshot.hasVideo() ? 180000L : 10000L;
             mainHandler.postDelayed(() -> {
                 if (ronaldoOverlayView == view) hideRonaldoOverlay();
             }, dismissAfter);
