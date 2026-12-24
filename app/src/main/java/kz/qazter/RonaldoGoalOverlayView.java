@@ -14,6 +14,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -21,6 +22,8 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
     private final RonaldoLiveClient.Snapshot snapshot;
     private final Runnable closeAction;
     private final WebView player;
+    private final ImageView splash;
+    private boolean splashHidden;
     private boolean disposed;
     private boolean playerReleased;
     private boolean goalCountShown;
@@ -78,6 +81,17 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
         });
         addView(player, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        // Show the supplied Al Nassr crest immediately while WebView/YouTube buffers.
+        // It is removed only after the player confirms that media has started.
+        splash = new ImageView(context);
+        splash.setImageResource(R.drawable.al_nassr_splash);
+        splash.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        splash.setBackgroundColor(Color.BLACK);
+        splash.setClickable(false);
+        splash.setFocusable(false);
+        addView(splash, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 
     public void startPlayback() {
@@ -101,6 +115,7 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
                     + "<body><video autoplay playsinline webkit-playsinline disablepictureinpicture "
                     + "style='position:absolute;inset:0;width:100vw;height:100vh;"
                     + "object-fit:contain;background:#000' "
+                    + "onplaying='QazTerMedia.started()' "
                     + "onended='QazTerMedia.finished()' onerror='QazTerMedia.failed()' "
                     + "src='" + esc(media) + "'></video></body></html>";
         } else if (!snapshot.hasVideo()) {
@@ -108,6 +123,7 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
                     + "<body><img src='" + esc(media)
                     + "' style='position:absolute;inset:0;width:100vw;height:100vh;"
                     + "object-fit:contain;background:#000' "
+                    + "onload='QazTerMedia.started()' "
                     + "onerror='QazTerMedia.failed()'></body></html>";
         } else {
             String id = youtubeId(media);
@@ -116,18 +132,22 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
                 return;
             }
             html = pageStart
-                    + "<body><div id='p'></div>"
-                    + "<script src='https://www.youtube.com/iframe_api'></script><script>"
+                    + "<body><div id='p'></div><script>"
                     + "var goalPlayer;"
-                    + "function onYouTubeIframeAPIReady(){goalPlayer=new YT.Player('p',{"
+                    + "window.onYouTubeIframeAPIReady=function(){goalPlayer=new YT.Player('p',{"
                     + "width:window.innerWidth,height:window.innerHeight,videoId:'" + esc(id) + "',"
                     + "playerVars:{autoplay:1,playsinline:1,controls:0,disablekb:1,"
                     + "fs:0,rel:0,iv_load_policy:3},"
                     + "events:{onReady:function(e){"
                     + "try{e.target.setPlaybackQuality('hd1080')}catch(ignore){}"
                     + "e.target.playVideo();"
-                    + "},onStateChange:function(e){if(e.data===0)QazTerMedia.finished()},"
-                    + "onError:function(){QazTerMedia.failed()}}});}"
+                    + "},onStateChange:function(e){"
+                    + "if(e.data===1)QazTerMedia.started();"
+                    + "else if(e.data===0)QazTerMedia.finished();"
+                    + "},onError:function(){QazTerMedia.failed()}}});};"
+                    + "var api=document.createElement('script');"
+                    + "api.src='https://www.youtube.com/iframe_api';"
+                    + "document.head.appendChild(api);"
                     + "window.onresize=function(){try{if(goalPlayer)"
                     + "goalPlayer.setSize(window.innerWidth,window.innerHeight)}catch(ignore){}};"
                     + "</script></body></html>";
@@ -178,7 +198,20 @@ public final class RonaldoGoalOverlayView extends FrameLayout {
         });
     }
 
+    private void hideSplash() {
+        if (disposed || splashHidden) return;
+        splashHidden = true;
+        splash.animate().alpha(0f).setDuration(180L).withEndAction(() -> {
+            if (!disposed && splash.getParent() == RonaldoGoalOverlayView.this) {
+                removeView(splash);
+            }
+        }).start();
+    }
+
     private final class PlaybackBridge {
+        @JavascriptInterface public void started() {
+            post(RonaldoGoalOverlayView.this::hideSplash);
+        }
         @JavascriptInterface public void finished() {
             post(RonaldoGoalOverlayView.this::showGoalCount);
         }
