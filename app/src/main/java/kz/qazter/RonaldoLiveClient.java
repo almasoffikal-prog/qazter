@@ -74,6 +74,9 @@ public final class RonaldoLiveClient {
 
             JSONObject video = root.optJSONObject("video");
             String videoUrl = video == null ? "" : video.optString("url", "");
+            JSONObject photo = root.optJSONObject("photo");
+            String photoUrl = photo == null ? root.optString("photo_url", "")
+                    : photo.optString("url", "");
             String videoType = video == null ? "" : video.optString("type", "");
             if (videoUrl == null || videoUrl.trim().isEmpty()
                     || !isAllowedVideoUrl(videoUrl, videoType)) {
@@ -81,11 +84,21 @@ public final class RonaldoLiveClient {
                 videoType = "";
             }
 
+            if (!isAllowedPhotoUrl(photoUrl)) photoUrl = "";
             return new Snapshot(careerGoals, eventKey, matchName, minute,
-                    videoType, videoUrl);
+                    videoType, videoUrl, photoUrl);
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    private static boolean isAllowedPhotoUrl(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && uri.getHost() != null
+                    && (uri.getPath() == null || !uri.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".svg"));
+        } catch (RuntimeException ignored) { return false; }
     }
 
     private static boolean isAllowedVideoUrl(String value, String type) {
@@ -119,20 +132,22 @@ public final class RonaldoLiveClient {
         public final String minute;
         public final String videoType;
         public final String videoUrl;
+        public final String photoUrl;
 
         Snapshot(int careerGoals, String eventKey, String matchName, String minute,
-                 String videoType, String videoUrl) {
+                 String videoType, String videoUrl, String photoUrl) {
             this.careerGoals = careerGoals;
             this.eventKey = eventKey == null ? "" : eventKey;
             this.matchName = matchName == null ? "" : matchName;
             this.minute = minute == null ? "" : minute;
             this.videoType = videoType == null ? "" : videoType;
             this.videoUrl = videoUrl == null ? "" : videoUrl;
+            this.photoUrl = photoUrl == null ? "" : photoUrl;
         }
 
-        public boolean hasVideo() {
-            return !videoUrl.isEmpty();
-        }
+        public boolean hasVideo() { return !videoUrl.isEmpty(); }
+        public boolean hasPhoto() { return !photoUrl.isEmpty(); }
+        public boolean hasMedia() { return hasVideo() || hasPhoto(); }
 
         public String matchDetails() {
             StringBuilder value = new StringBuilder();
