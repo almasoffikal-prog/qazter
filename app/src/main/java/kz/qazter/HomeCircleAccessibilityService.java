@@ -43,6 +43,9 @@ import java.util.List;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.TreeSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * A user-selected, small Home Screen gesture zone.
@@ -122,6 +125,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 mainHandler.removeCallbacks(homeForegroundRecovery);
                 homeRecoveryAttempt = 0;
                 setHomeForeground(false);
+                stopRonaldoLiveTracking();
                 hideOverlay();
                 hideRonaldoOverlay();
                 return;
@@ -130,6 +134,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             if (Intent.ACTION_SCREEN_ON.equals(action)
                     || Intent.ACTION_USER_PRESENT.equals(action)) {
                 scheduleHomeForegroundRecovery();
+                startRonaldoLiveTracking();
             }
         }
     };
@@ -166,6 +171,25 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
     private long lastRonaldoSearchTime;
     private boolean serviceDestroyed;
     private boolean accessibilityServiceActive;
+    private static final long RONALDO_LIVE_POLL_INTERVAL_MS = 5000L;
+    private static final String RONALDO_LIVE_PREFS = "qazter_ronaldo_live";
+    private static final String KEY_LAST_SEEN_GOALS = "last_seen_confirmed_goals";
+    private final ExecutorService ronaldoLiveExecutor =
+            Executors.newSingleThreadExecutor();
+    private final AtomicBoolean ronaldoLiveFetchInFlight = new AtomicBoolean(false);
+    private RonaldoLiveClient.Snapshot latestRonaldoSnapshot;
+    private final Runnable ronaldoLivePoll = new Runnable() {
+        @Override public void run() {
+            if (serviceDestroyed || !accessibilityServiceActive) return;
+            if (!isDeviceReadyForHome()) {
+                mainHandler.removeCallbacks(this);
+                return;
+            }
+            requestRonaldoSnapshot(false);
+            mainHandler.postDelayed(this, RONALDO_LIVE_POLL_INTERVAL_MS);
+        }
+    };
+
     private final Runnable overlayHealthCheck = new Runnable() {
         @Override public void run() {
             if (serviceDestroyed || !accessibilityServiceActive) return;
@@ -338,6 +362,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         scheduleHomeForegroundRecovery();
         mainHandler.removeCallbacks(updateCheckLoop);
         mainHandler.post(updateCheckLoop);
+        startRonaldoLiveTracking();
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         boolean hasSavedArea = prefs.contains(KEY_AREA_X)
@@ -487,7 +512,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
             if (!"ron".equals(command)) return;
             if (now - lastRonaldoSearchTime < 4500L) return;
             lastRonaldoSearchTime = now;
-            showRonaldoOverlay();
+            requestRonaldoSnapshot(true);
         } catch (RuntimeException ignored) {
             // Some apps expose incomplete accessibility nodes for their search bars.
         } finally {
@@ -501,8 +526,75 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         }
     }
 
-    private void showRonaldoOverlay() {
-        if (windowManager == null || serviceDestroyed || !accessibilityServiceActive) return;
+    private void startRonaldoLiveTracking() {
+        if (serviceDestroyed || !accessibilityServiceActive || !isDeviceReadyForHome()) return;
+        mainHandler.removeCallbacks(ronaldoLivePoll);
+        mainHandler.post(ronaldoLivePoll);
+    }
+
+    private void stopRonaldoLiveTracking() {
+        mainHandler.removeCallbacks(ronaldoLivePoll);
+    }
+
+    private void requestRonaldoSnapshot(boolean manualSearch) {
+        if (serviceDestroyed || !accessibilityServiceActive) return;
+        if (manualSearch && latestRonaldoSnapshot != null) {
+            showRonaldoOverlay(latestRonaldoSnapshot);
+        }
+        if (!ronaldoLiveFetchInFlight.compareAndSet(false, true)) return;
+
+        try {
+            ronaldoLiveExecutor.execute(() -> {
+                RonaldoLiveClient.Snapshot snapshot = null;
+                try {
+                    snapshot = RonaldoLiveClient.fetch();
+                } catch (Exception exception) {
+                    android.util.Log.w("QazTerRonaldo",
+                            "Live goal refresh failed: " + exception.getClass().getSimpleName());
+                }
+                final RonaldoLiveClient.Snapshot result = snapshot;
+                mainHandler.post(() -> {
+                    ronaldoLiveFetchInFlight.set(false);
+                    if (result == null || serviceDestroyed || !accessibilityServiceActive) return;
+                    handleRonaldoSnapshot(result, manualSearch);
+                });
+            });
+        } catch (RuntimeException exception) {
+            ronaldoLiveFetchInFlight.set(false);
+        }
+    }
+
+    private void handleRonaldoSnapshot(
+            RonaldoLiveClient.Snapshot snapshot, boolean manualSearch) {
+        latestRonaldoSnapshot = snapshot;
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(RONALDO_LIVE_PREFS, MODE_PRIVATE);
+        int previousCount = prefs.getInt(KEY_LAST_SEEN_GOALS, -1);
+
+        if (previousCount < 0) {
+            // First read establishes a baseline; it does not replay an old goal.
+            prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
+            if (manualSearch) showRonaldoOverlay(snapshot);
+            return;
+        }
+
+        if (snapshot.careerGoals > previousCount) {
+            prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
+            showRonaldoOverlay(snapshot);
+            return;
+        }
+
+        if (snapshot.careerGoals < previousCount) {
+            // A provider correction or VAR reversal silently corrects the count.
+            prefs.edit().putInt(KEY_LAST_SEEN_GOALS, snapshot.careerGoals).apply();
+        }
+
+        if (manualSearch) showRonaldoOverlay(snapshot);
+    }
+
+    private void showRonaldoOverlay(RonaldoLiveClient.Snapshot snapshot) {
+        if (snapshot == null || windowManager == null
+                || serviceDestroyed || !accessibilityServiceActive) return;
 
         hideRonaldoOverlay();
 
@@ -514,12 +606,7 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
                 Math.min(dp(215), Math.round((width - dp(28)) * 9f / 16f)));
 
         RonaldoGoalOverlayView view = new RonaldoGoalOverlayView(
-                this,
-                992,
-                "Al Ahli — Al Nassr  ·  72′  ·  23.12.2026",
-                videoHeightPx,
-                this::hideRonaldoOverlay
-        );
+                this, snapshot, videoHeightPx, this::hideRonaldoOverlay);
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 width,
@@ -532,12 +619,17 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         );
         params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         params.y = getStatusBarHeight() + dp(10);
-        params.setTitle("QazTer Ronaldo goal video overlay");
+        params.setTitle("QazTer Ronaldo live goal overlay");
 
         try {
             windowManager.addView(view, params);
             ronaldoOverlayView = view;
             view.startPlayback();
+
+            long dismissAfter = snapshot.hasVideo() ? 45000L : 9000L;
+            mainHandler.postDelayed(() -> {
+                if (ronaldoOverlayView == view) hideRonaldoOverlay();
+            }, dismissAfter);
         } catch (RuntimeException ignored) {
             ronaldoOverlayView = null;
             view.dispose();
@@ -1380,6 +1472,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         hideRonaldoOverlay();
         hideUpdateBanner();
         mainHandler.removeCallbacks(updateCheckLoop);
+        stopRonaldoLiveTracking();
+        ronaldoLiveExecutor.shutdownNow();
 
         // Do not automatically re-enable the launcher alias here. Android may
         // temporarily unbind an enabled Accessibility service on some devices.
@@ -1402,6 +1496,8 @@ public final class HomeCircleAccessibilityService extends AccessibilityService {
         hideRonaldoOverlay();
         hideUpdateBanner();
         mainHandler.removeCallbacksAndMessages(null);
+        stopRonaldoLiveTracking();
+        ronaldoLiveExecutor.shutdownNow();
 
         // Re-check after teardown too: the setting may settle just after
         // onUnbind/onDestroy on OEM Android builds.

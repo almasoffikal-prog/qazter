@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -18,32 +19,35 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * A small, touchable video card hosted by AccessibilityService using
- * TYPE_ACCESSIBILITY_OVERLAY. The player stays above the foreground app;
- * it does not launch an Activity or download the clip to local storage.
+ * A compact card above the currently visible app.
+ * When Server 12 has no matching video, only the Ronaldo goal count is shown.
  */
 public final class RonaldoGoalOverlayView extends LinearLayout {
-    private static final String GOAL_992_EMBED_URL =
-            "https://www.youtube-nocookie.com/embed/fNfWEdCVw14"
-                    + "?autoplay=1&mute=0&playsinline=1&controls=1&rel=0";
+    private static final String WORKER_HOST =
+            "ronaldo-server-12.jjjjjjjjjjjjjjae.workers.dev";
 
-    private final WebView player;
+    private final RonaldoLiveClient.Snapshot snapshot;
     private final Runnable closeAction;
+    private final WebView player;
+    private final LinearLayout videoArea;
+    private final TextView details;
     private boolean disposed;
 
     @SuppressLint("SetJavaScriptEnabled")
     public RonaldoGoalOverlayView(
             Context context,
-            int goalNumber,
-            String matchDetails,
+            RonaldoLiveClient.Snapshot snapshot,
             int videoHeightPx,
             Runnable closeAction
     ) {
         super(context);
+        this.snapshot = snapshot;
         this.closeAction = closeAction;
+        boolean hasVideo = snapshot != null && snapshot.hasVideo();
+
         setOrientation(VERTICAL);
         setPadding(dp(14), dp(12), dp(14), dp(10));
-        setBackground(cardBackground(context));
+        setBackground(cardBackground());
         setElevation(dp(18));
         setClipToOutline(true);
         setClickable(true);
@@ -56,7 +60,9 @@ public final class RonaldoGoalOverlayView extends LinearLayout {
         identity.setOrientation(VERTICAL);
         identity.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView kicker = makeText("RONALDO  •  CAREER GOAL", 10, 0xFFFFD46B, true);
+        TextView kicker = makeText(
+                hasVideo ? "RONALDO  •  LIVE GOAL" : "RONALDO  •  GOALS",
+                10, 0xFFFFD46B, true);
         TextView name = makeText("CRISTIANO RONALDO", 15, Color.WHITE, true);
         identity.addView(kicker, new LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -64,7 +70,6 @@ public final class RonaldoGoalOverlayView extends LinearLayout {
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         nameParams.topMargin = dp(2);
         identity.addView(name, nameParams);
-
         header.addView(identity, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
         LinearLayout goalBadge = new LinearLayout(context);
@@ -76,7 +81,9 @@ public final class RonaldoGoalOverlayView extends LinearLayout {
         goalBadge.setBackground(badgeBackground);
         goalBadge.setPadding(dp(12), dp(4), dp(12), dp(4));
 
-        TextView goalCount = makeText(String.valueOf(goalNumber), 22, 0xFFFFD46B, true);
+        TextView goalCount = makeText(
+                String.valueOf(snapshot == null ? 0 : snapshot.careerGoals),
+                22, 0xFFFFD46B, true);
         TextView goalLabel = makeText("GOALS", 8, 0xFFD3DCE8, true);
         goalBadge.addView(goalCount, new LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
@@ -100,68 +107,92 @@ public final class RonaldoGoalOverlayView extends LinearLayout {
         addView(header, new LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        TextView details = makeText(matchDetails, 11, 0xFFB8C5D6, false);
-        details.setMaxLines(1);
-        details.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LayoutParams detailParams = new LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        detailParams.topMargin = dp(7);
-        addView(details, detailParams);
+        if (hasVideo) {
+            details = makeText(snapshot.matchDetails(), 11, 0xFFB8C5D6, false);
+            details.setMaxLines(1);
+            details.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LayoutParams detailParams = new LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            detailParams.topMargin = dp(7);
+            addView(details, detailParams);
 
-        player = new WebView(context);
-        player.setBackgroundColor(Color.BLACK);
-        player.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        player.setVerticalScrollBarEnabled(false);
-        player.setHorizontalScrollBarEnabled(false);
-        player.setFocusable(false);
-        player.setFocusableInTouchMode(false);
-        player.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            videoArea = new LinearLayout(context);
+            videoArea.setOrientation(VERTICAL);
+            LayoutParams areaParams = new LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            areaParams.topMargin = dp(9);
+            addView(videoArea, areaParams);
 
-        WebSettings settings = player.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setSupportZoom(false);
-        settings.setBuiltInZoomControls(false);
-        settings.setDisplayZoomControls(false);
-        settings.setLoadWithOverviewMode(true);
-        settings.setUseWideViewPort(true);
-        settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
-        settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        settings.setSupportMultipleWindows(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(player, true);
+            player = new WebView(context);
+            player.setBackgroundColor(Color.BLACK);
+            player.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            player.setVerticalScrollBarEnabled(false);
+            player.setHorizontalScrollBarEnabled(false);
+            player.setFocusable(false);
+            player.setFocusableInTouchMode(false);
+            player.setLayerType(View.LAYER_TYPE_HARDWARE, null);
 
-        player.setWebChromeClient(new WebChromeClient());
-        player.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(
-                    WebView view, WebResourceRequest request) {
-                return !isAllowedPlayerUri(request.getUrl());
+            WebSettings settings = player.getSettings();
+            settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+            settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setSupportZoom(false);
+            settings.setBuiltInZoomControls(false);
+            settings.setDisplayZoomControls(false);
+            settings.setLoadWithOverviewMode(true);
+            settings.setUseWideViewPort(true);
+            settings.setAllowFileAccess(false);
+            settings.setAllowContentAccess(false);
+            settings.setJavaScriptCanOpenWindowsAutomatically(false);
+            settings.setSupportMultipleWindows(false);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+
+            CookieManager.getInstance().setAcceptCookie(true);
+            CookieManager.getInstance().setAcceptThirdPartyCookies(player, true);
+
+            if ("mp4".equalsIgnoreCase(snapshot.videoType)) {
+                player.addJavascriptInterface(new VideoErrorBridge(), "QazTerVideoBridge");
             }
+            player.setWebChromeClient(new WebChromeClient());
+            player.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(
+                        WebView view, WebResourceRequest request) {
+                    return !isAllowedPlayerUri(request.getUrl());
+                }
 
-            @Override
-            @SuppressWarnings("deprecation")
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return !isAllowedPlayerUri(Uri.parse(url));
-            }
-        });
+                @Override
+                @SuppressWarnings("deprecation")
+                public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                    return !isAllowedPlayerUri(Uri.parse(url));
+                }
 
-        LayoutParams playerParams = new LayoutParams(
-                LayoutParams.MATCH_PARENT, videoHeightPx);
-        playerParams.topMargin = dp(9);
-        addView(player, playerParams);
+                @Override
+                public void onReceivedError(WebView view,
+                        android.webkit.WebResourceRequest request,
+                        android.webkit.WebResourceError error) {
+                    if (request != null && request.isForMainFrame()) {
+                        showCountOnlyFallback();
+                    }
+                }
+            });
 
-        TextView footer = makeText(
-                "АВТОМАТТЫ ОЙНАТУ  •  ОНЛАЙН КӨРСЕТІЛІМ",
-                9, 0xFF8FA1B7, true);
-        footer.setGravity(Gravity.CENTER);
-        LayoutParams footerParams = new LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        footerParams.topMargin = dp(7);
-        addView(footer, footerParams);
+            videoArea.addView(player, new LayoutParams(
+                    LayoutParams.MATCH_PARENT, videoHeightPx));
+
+            TextView footer = makeText(
+                    "ОНЛАЙН КӨРСЕТІЛІМ  •  ФАЙЛ ТЕЛЕФОНҒА САҚТАЛМАЙДЫ",
+                    9, 0xFF8FA1B7, true);
+            footer.setGravity(Gravity.CENTER);
+            LayoutParams footerParams = new LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            footerParams.topMargin = dp(7);
+            videoArea.addView(footer, footerParams);
+        } else {
+            details = null;
+            videoArea = null;
+            player = null;
+        }
 
         setAlpha(0f);
         setScaleX(0.96f);
@@ -171,19 +202,49 @@ public final class RonaldoGoalOverlayView extends LinearLayout {
     }
 
     public void startPlayback() {
-        if (disposed) return;
+        if (disposed || player == null || snapshot == null || !snapshot.hasVideo()) return;
         player.post(() -> {
-            if (!disposed) player.loadUrl(GOAL_992_EMBED_URL);
+            if (disposed) return;
+            if ("mp4".equalsIgnoreCase(snapshot.videoType)) {
+                String html = "<!doctype html><html><head><meta name='viewport' "
+                        + "content='width=device-width,initial-scale=1'></head>"
+                        + "<body style='margin:0;background:#000'>"
+                        + "<video style='width:100%;height:100%;object-fit:contain' "
+                        + "controls autoplay playsinline onerror='QazTerVideoBridge.failed()' "
+                        + "src='" + escapeHtml(snapshot.videoUrl) + "'></video>"
+                        + "</body></html>";
+                player.loadDataWithBaseURL(
+                        "https://" + WORKER_HOST + "/",
+                        html, "text/html", "UTF-8", null);
+            } else {
+                player.loadUrl(snapshot.videoUrl);
+            }
         });
+    }
+
+    private final class VideoErrorBridge {
+        @JavascriptInterface
+        public void failed() {
+            post(RonaldoGoalOverlayView.this::showCountOnlyFallback);
+        }
+    }
+
+    private void showCountOnlyFallback() {
+        if (disposed) return;
+        if (details != null) details.setVisibility(GONE);
+        if (videoArea != null) videoArea.setVisibility(GONE);
+        requestLayout();
     }
 
     public void dispose() {
         if (disposed) return;
         disposed = true;
+        if (player == null) return;
         try {
             player.stopLoading();
             player.onPause();
             player.loadUrl("about:blank");
+            player.removeJavascriptInterface("QazTerVideoBridge");
             player.removeAllViews();
             player.destroy();
         } catch (RuntimeException ignored) {
@@ -201,7 +262,7 @@ public final class RonaldoGoalOverlayView extends LinearLayout {
         return text;
     }
 
-    private GradientDrawable cardBackground(Context context) {
+    private GradientDrawable cardBackground() {
         GradientDrawable background = new GradientDrawable();
         background.setColor(0xF20D1420);
         background.setCornerRadius(dp(18));
@@ -221,10 +282,16 @@ public final class RonaldoGoalOverlayView extends LinearLayout {
         String host = uri.getHost();
         if (host == null) return false;
         host = host.toLowerCase(java.util.Locale.ROOT);
-        return host.equals("youtube.com")
+        return host.equals(WORKER_HOST)
+                || host.equals("youtube.com")
                 || host.endsWith(".youtube.com")
                 || host.equals("youtube-nocookie.com")
                 || host.endsWith(".youtube-nocookie.com");
+    }
+
+    private String escapeHtml(String value) {
+        return value.replace("&", "&amp;").replace("'", "&#39;")
+                .replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private int dp(float value) {
